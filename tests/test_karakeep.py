@@ -82,3 +82,12 @@ async def test_trpc_error_carries_code(client):
 
 def test_client_uses_truststore(client):
     assert isinstance(client._http._transport._pool._ssl_context, truststore.SSLContext)
+
+
+@respx.mock
+async def test_403_says_which_scope_the_key_lacks(client):
+    from karakeep_mcp.karakeep import KarakeepForbidden
+
+    respx.post(f"{URL}/api/v1/lists").respond(403, json={"message": "API key is missing required scope: lists:readwrite"})
+    with pytest.raises(KarakeepForbidden, match=r"lists:readwrite.*Settings, API keys"):
+        await client.request("POST", "/lists", key="k", json={})

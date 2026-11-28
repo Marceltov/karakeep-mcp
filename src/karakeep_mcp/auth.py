@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from mcp_login_oauth import LoginField, LoginOAuthProvider, LoginRejected, build_store
 
 from .config import Settings
-from .karakeep import KarakeepClient, KarakeepError, KarakeepUnauthorized, TrpcError
+from .karakeep import KarakeepClient, KarakeepError, KarakeepForbidden, KarakeepUnauthorized, TrpcError
 from .theme import karakeep_theme
 
 log = logging.getLogger(__name__)
@@ -18,18 +18,38 @@ log = logging.getLogger(__name__)
 KEY_NAME = "Claude"
 PASSWORD_GROUP = "No API key at hand? Sign in with your Karakeep email and password"
 
-LOGIN_FIELDS = [
-    LoginField("api_key", "Karakeep API key", type="password", autocomplete="off", hint="In Karakeep: Settings, API Keys, New API key."),
-    LoginField("email", "Email", autocomplete="username", group=PASSWORD_GROUP),
-    LoginField(
-        "password",
-        "Password",
-        type="password",
-        autocomplete="current-password",
-        group=PASSWORD_GROUP,
-        hint="Creates an API key named Claude in your account. Accounts that sign in only through Authentik have no password: use an API key.",
-    ),
-]
+# Karakeep's own words from its key dialog (Settings, API keys, New API key), and exactly the scopes the tools and the
+# sign-in check use: bookmarks, lists, tags and highlights are read and changed, attachments and the account only read.
+SCOPES = (
+    "Scopes: Full access, or Limited scopes with",
+    ("Bookmarks, Lists, Tags, Highlights: Read/write", "Attachments, User account: Read"),
+)
+
+
+def login_fields(public_url: str) -> list[LoginField]:
+    """The login form: an API key, with where to make one; or, collapsed, email and password."""
+    return [
+        LoginField(
+            "api_key",
+            "Karakeep API key",
+            type="password",
+            autocomplete="off",
+            icon="key",
+            link=("Open Karakeep", f"{public_url}/settings/api-keys"),
+            path=("Settings", "API keys", "New API key"),
+            bullets=SCOPES,
+        ),
+        LoginField("email", "Email", autocomplete="username", icon="mail", group=PASSWORD_GROUP),
+        LoginField(
+            "password",
+            "Password",
+            type="password",
+            autocomplete="current-password",
+            icon="lock",
+            group=PASSWORD_GROUP,
+            hint="Creates an API key named Claude in your account. Accounts that sign in only through Authentik have no password: use an API key.",
+        ),
+    ]
 
 
 def _clean_key(value: str) -> str:
@@ -50,6 +70,8 @@ class KarakeepLogin:
             await self.client.request("GET", "/users/me", key=key)
         except KarakeepUnauthorized:
             return False
+        except KarakeepForbidden as e:
+            raise LoginRejected("This API key may not read your user account: give it the scope User account: Read, or Full access.") from e
         return True
 
     async def check_login(self, form: Mapping[str, str]) -> dict:
@@ -94,7 +116,7 @@ def build_provider(settings: Settings, client: KarakeepClient) -> LoginOAuthProv
         base_url=settings.base_url,
         store=build_store(settings.data_dir / "oauth", settings.oauth_secret, "karakeep-mcp-oauth"),
         service_name="Karakeep",
-        fields=LOGIN_FIELDS,
+        fields=login_fields(settings.public_url),
         check_login=login.check_login,
         verify_static=login.verify_static,
         on_revoke=login.on_revoke,

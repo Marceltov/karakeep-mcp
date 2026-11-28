@@ -19,6 +19,10 @@ class KarakeepUnauthorized(KarakeepError):
     """Karakeep answered 401: the key is wrong, revoked or expired."""
 
 
+class KarakeepForbidden(KarakeepError):
+    """Karakeep answered 403: the key works but lacks the scope for this call."""
+
+
 class TrpcError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(f"{code}: {message}")
@@ -60,6 +64,11 @@ class KarakeepClient:
         response = await self._send(method, f"/api/v1{path}", headers=headers, params=params, json=json)
         if response.status_code == 401:
             raise KarakeepUnauthorized(RECONNECT)
+        if response.status_code == 403:
+            raise KarakeepForbidden(
+                f"Karakeep refused {method} {path} (HTTP 403): {_message(response)}. The person's API key lacks this scope: "
+                "they can give the key more scopes in Karakeep (Settings, API keys) or sign in again with a key that has them."
+            )
         if response.is_error:
             raise KarakeepError(f"Karakeep refused {method} {path} (HTTP {response.status_code}): {_message(response)}")
         if response.status_code == 204 or not response.content:

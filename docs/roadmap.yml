@@ -22,6 +22,15 @@ items:
       Karakeep's API takes `type: smart` with a `query`; the tools only make manual lists so far.
 
   # ---- done, newest first ----------------------------------------------------------------------------------------------
+  - id: karakeep-design
+    status: done
+    date: 2026-11-28
+    icon: palette-outline
+    title: v0.2.0, the login page in Karakeep's design
+    summary: Karakeep's colours, logo and icon on the login page and the connector, a link to the key page and the scopes a key needs.
+    links:
+      - { label: "Release v0.2.0", url: "https://github.com/Marceltov/karakeep-mcp/releases/tag/v0.2.0" }
+
   - id: first-release
     status: done
     date: 2026-11-27
