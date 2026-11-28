@@ -1,0 +1,90 @@
+# Development stack: a throwaway Karakeep seeded with sample bookmarks, plus
+# the MCP server built from local source.
+#
+#   docker compose up -d --build     # rebuild after any change under app/
+#   docker compose down -v           # throw the instance away (resets the seed)
+#
+# Karakeep: http://localhost:9290  (dev@example.com / karakeep-mcp)
+# MCP:      http://localhost:9291/mcp
+#
+# Everything here is a dev-only fixture -- never reuse these credentials.
+name: karakeep-mcp-dev
+
+services:
+  meilisearch:
+    image: docker.io/getmeili/meilisearch:v1.13.3
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: dev-only-meili-key
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - meilisearch:/meili_data
+
+  karakeep:
+    image: ghcr.io/karakeep-app/karakeep:0.35.0
+    restart: unless-stopped
+    depends_on:
+      - meilisearch
+    ports:
+      - "9290:3000"
+    environment:
+      DATA_DIR: /data
+      NEXTAUTH_URL: http://localhost:9290
+      NEXTAUTH_SECRET: dev-only-nextauth-secret
+      MEILI_ADDR: http://meilisearch:7700
+      MEILI_MASTER_KEY: dev-only-meili-key
+      # No browser for crawling: the tests save text bookmarks, and a link's
+      # crawl failing in the background changes nothing they check.
+      CRAWLER_NUM_WORKERS: "1"
+    volumes:
+      - karakeep-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      start_period: 120s
+      retries: 30
+
+  # One-shot: creates the dev account and fills it through the API (tags,
+  # bookmarks, lists, a highlight), then exits. Does nothing when the account
+  # already exists.
+  seed:
+    build: .
+    restart: "no"
+    depends_on:
+      karakeep:
+        condition: service_healthy
+    environment:
+      KARAKEEP_URL: http://karakeep:3000
+    volumes:
+      - ./dev/seed:/seed:ro
+    command: ["python", "/seed/seed.py"]
+
+  karakeep-mcp:
+    # Build the image from the local source for development. Swap for
+    # `image: ghcr.io/marceltov/karakeep-mcp:latest` to use the published one.
+    build: .
+    restart: unless-stopped
+    # Starting after the seed means a healthy MCP is a seeded Karakeep, which
+    # is all run-tests.sh has to wait for.
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    environment:
+      # Service name of Karakeep on this compose network; links point at the
+      # address a browser on this machine uses.
+      KARAKEEP_URL: http://karakeep:3000
+      KARAKEEP_PUBLIC_URL: http://localhost:9290
+      # OAuth: the public URL clients reach this server at, and the key that
+      # encrypts the OAuth store. Dev-only values -- never reuse them.
+      MCP_BASE_URL: http://localhost:9291
+      MCP_OAUTH_SECRET: dev-only-oauth-secret
+    volumes:
+      - mcp-oauth:/data
+    ports:
+      - "9291:8081"
+
+volumes:
+  meilisearch:
+  karakeep-data:
+  mcp-oauth:
