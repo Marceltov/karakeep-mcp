@@ -11,6 +11,7 @@ from mcp_login_oauth import LoginField, LoginOAuthProvider, LoginRejected, build
 
 from .config import Settings
 from .karakeep import KarakeepClient, KarakeepError, KarakeepUnauthorized, TrpcError
+from .theme import karakeep_theme
 
 log = logging.getLogger(__name__)
 
@@ -98,4 +99,5 @@ def build_provider(settings: Settings, client: KarakeepClient) -> LoginOAuthProv
         verify_static=login.verify_static,
         on_revoke=login.on_revoke,
         token_prefix="kkmcp_",
+        theme=karakeep_theme(settings),
     )
