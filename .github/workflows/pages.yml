@@ -6,9 +6,7 @@ name: Publish docs
 on:
   push:
     branches: [main]
-    paths: ["docs/**", mkdocs.yml, .github/workflows/pages.yml]
-  pull_request:
-    paths: ["docs/**", mkdocs.yml, .github/workflows/pages.yml]
+    paths: ["docs/**", "examples/**", mkdocs.yml, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +15,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages-${{ github.ref }}
+  group: pages
   cancel-in-progress: true
 
 jobs:
@@ -33,7 +31,6 @@ jobs:
           path: site
 
   deploy:
-    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:

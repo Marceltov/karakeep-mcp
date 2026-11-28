@@ -1,25 +1,19 @@
-# Connect Claude
+# Connect a client
 
-## claude.ai and the Claude apps
+## Choosing an auth method
 
-1. In claude.ai: **Settings → Connectors → Add custom connector**, URL `https://karakeep-mcp.example.com/mcp`.
-2. **Connect** opens the login page. Either:
-    - paste a **Karakeep API key**. **Open Karakeep** on the login page goes straight to **Settings → API keys**; under **New API key**, choose **Full access**, or **Limited scopes** with *Bookmarks*, *Lists*, *Tags* and *Highlights* on Read/write and *Attachments* and *User account* on Read. A key without *User account: Read* is refused at login, and a tool whose scope is missing says which one, or
-    - open **No API key at hand?** and enter your Karakeep **email and password**. Karakeep then creates a key named `Claude` in your account, which you see and can revoke under API keys.
+| Method | Best for | How the client authenticates |
+| ------ | -------- | ---------------------------- |
+| **OAuth** | Remote access and app clients (claude.ai, Claude desktop and mobile, IDEs, anything that can open a browser) | Only the URL is configured. On first connect a browser page asks once for a Karakeep API key, or your email and password. Nothing secret is pasted into client config. |
+| **API key** | Headless clients (scripts, CI, agents with no browser) and the local network | A Karakeep API key goes in the `Authorization: Bearer …` header on every request. |
 
-    Accounts that sign in to Karakeep only through single sign-on (OIDC) have no password: use an API key.
+Both work side by side in the default `both` mode once OAuth is configured (`MCP_BASE_URL` and `MCP_OAUTH_SECRET`, see [OAuth details](configuration.md#oauth-details)). Without those variables the server accepts API keys only. OAuth needs an **HTTPS** public URL (plain `http` only for `localhost`), so it goes with a [reverse proxy](reverse-proxy.md). An API key over plain HTTP is for networks you trust.
 
-3. Ask Claude something like "What did I save about sourdough?"
+Either way the client acts as **you** in Karakeep: it sees and can change what you can, within the scopes of your API key.
 
-Each person connects with their own key and sees only their own bookmarks. Disconnecting the connector ends its access at once; a key that was created by the email-and-password login is deleted from Karakeep with it, a pasted key stays.
+## Pick your client
 
-## Claude Code
+- [Claude.ai](claude-ai.md): a custom connector on the web, which the desktop and mobile apps then use too. OAuth only.
+- [Claude Code](claude-code.md): one `claude mcp add` command, with OAuth or an API key.
 
-Claude Code can use OAuth the same way, or send a key directly:
-
-```bash
-claude mcp add --transport http karakeep https://karakeep-mcp.example.com/mcp \
-  --header "Authorization: Bearer YOUR_KARAKEEP_API_KEY"
-```
-
-The server checks the key against Karakeep on every request.
+Any other MCP client that speaks streamable HTTP works the same way: give it the `/mcp` URL, and either let it run the OAuth login or set the `Authorization` header.

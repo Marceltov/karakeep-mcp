@@ -1,22 +1,49 @@
-FROM ghcr.io/astral-sh/uv:0.13 AS uv
+# Standalone Karakeep MCP server, run as a sidecar next to Karakeep.
+#
+# Multi-stage: resolve dependencies into a venv with uv in the builder, then
+# ship only the venv + app on a plain python-slim runtime. This keeps the ~45MB
+# uv/uvx binaries out of the final image.
 
-# Build: git is needed for mcp-login-oauth, which is pinned to a git tag.
-FROM python:3.12-slim AS build
-COPY --from=uv /uv /usr/local/bin/uv
-RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+# ---- builder: create /app/.venv using uv ----
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
+
+# Use the image's system CPython (never download a managed one), so the venv
+# references /usr/local/bin/python3.12 -- which also exists in the runtime image.
+ENV UV_PYTHON_PREFERENCE=only-system \
+    UV_PYTHON_DOWNLOADS=never
+
+# git: mcp-login-oauth is pinned by git tag. Builder stage only; the runtime image doesn't get it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md LICENSE ./
-RUN uv sync --frozen --no-dev --no-install-project
-COPY src ./src
-RUN uv sync --frozen --no-dev --no-editable
+COPY app/pyproject.toml app/uv.lock ./
+RUN uv sync --frozen --no-dev
 
-FROM python:3.12-slim
-RUN useradd --system --uid 10001 --create-home app && mkdir -p /data && chown app /data
-COPY --from=build /app/.venv /app/.venv
-USER app
-ENV PATH="/app/.venv/bin:$PATH" DATA_DIR=/data
-VOLUME /data
-EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
-CMD ["karakeep-mcp"]
+# ---- runtime: slim python with just the venv + app (no uv) ----
+FROM python:3.12-slim-bookworm
+
+# curl is used by the container healthcheck.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY --from=builder /app/.venv /app/.venv
+COPY app/server.py app/karakeep-api.openapi.json ./
+
+# Put the venv on PATH so `python` is the venv interpreter.
+ENV PATH="/app/.venv/bin:$PATH"
+
+EXPOSE 8081
+
+# curl is installed above for exactly this. urlopen-style probes are not
+# needed: /health is a plain 200.
+# `|| exit 1` normalises curl's exit codes — Docker reserves exit 2, which
+# curl uses for its own init failures.
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 \
+  CMD curl -sf -o /dev/null http://localhost:8081/health || exit 1
+
+# All configuration is via environment variables (see README).
+CMD ["python", "server.py"]

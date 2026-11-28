@@ -1,0 +1,23 @@
+flowchart LR
+  app["App client<br>OAuth login"]
+  headless["Headless client<br>API key"]
+  lan["Client on a trusted LAN<br>API key"]
+  proxy["Reverse proxy<br>TLS"]
+  github["GitHub<br>release's OpenAPI spec"]
+  subgraph host["Docker host"]
+    mcp["Karakeep MCP server<br>:8081 /mcp"]
+    oauth[("mcp-oauth<br>encrypted")]
+    karakeep["Karakeep<br>:3000 /api/v1"]
+    data[("bookmarks")]
+  end
+  app -- HTTPS --> proxy
+  headless -- HTTPS --> proxy
+  lan -- HTTP --> mcp
+  proxy --> mcp
+  mcp -- OAuth logins --> oauth
+  mcp -- "version, at startup" --> karakeep
+  mcp -- "spec, at startup" --> github
+  mcp -- REST API --> karakeep
+  karakeep --> data
+  classDef accent fill:#98D486,stroke:#2f7a27,color:#10200c,stroke-width:1.5px
+  class mcp accent

@@ -3,41 +3,32 @@ hide:
   - toc
 ---
 
-<div class="kk-hero" markdown>
-<img class="kk-hero__mark" src="assets/icon.svg" alt="">
+<div class="tm-hero" markdown>
 
-# Your Karakeep bookmarks, for Claude
+# Your Karakeep, as tools for Claude
 
-<p class="kk-hero__lead">An MCP server in front of <a href="https://karakeep.app">Karakeep</a>. Each person signs in once from claude.ai, the Claude apps or Claude Code, with their own Karakeep API key, and Claude searches, reads, saves and tags their bookmarks as them, and only theirs.</p>
+<p class="tm-hero__lead">The Karakeep MCP server runs next to your Karakeep and turns your AI assistant into a front end for your bookmarks: ask Claude on your phone, desktop or claude.ai, or any other MCP client, to find, read, save, tag and file them, through Karakeep's REST API, each person as themselves.</p>
 
-[Run it](getting-started.md){ .md-button .md-button--primary }
-[Connect Claude](connecting.md){ .md-button }
+[Set it up](getting-started.md){ .md-button .md-button--primary } [Connect a client](connecting.md){ .md-button }
 
 </div>
 
-## How it works
+Once the container is reachable, connecting Claude Code from any machine takes one command, then `/mcp` to sign in with a Karakeep API key:
 
-```mermaid
-sequenceDiagram
-  participant C as Claude (claude.ai)
-  participant S as karakeep-mcp
-  participant K as Karakeep
-  C->>S: connect: register, authorize (PKCE)
-  S->>C: login page: API key, or email and password
-  C->>S: the person submits the form
-  S->>K: GET /api/v1/users/me with the key<br/>(or apiKeys.exchange: a new key named Claude)
-  K-->>S: it works
-  S->>C: OAuth tokens (the key stays on the server, encrypted)
-  C->>S: tools/call search-bookmarks
-  S->>K: GET /api/v1/bookmarks/search, as that person
-  K-->>S: their bookmarks
-  S-->>C: results, each with a link into Karakeep and guidance for the next step
+```bash
+claude mcp add karakeep --scope user --transport http \
+  https://karakeep-mcp.example.com/mcp
 ```
 
-<div class="grid cards" markdown>
+## What it does
 
-- **[30 tools](tools.md)**: bookmarks, lists, tags, highlights and asset links, named as in Karakeep's own MCP server.
-- **[Each person as themselves](security.md)**: the login is the person's own Karakeep key; the server holds no key of its own.
-- **[Not Karakeep's own MCP server](adr/0001-own-server-instead-of-upstreams-stdio-one.md)**: that one speaks only stdio and acts as one user per process.
+- **Your assistant becomes the front end.** Instead of opening Karakeep, you ask: "what did I save about sourdough?", "put everything tagged #rust into Read later", "save this link and tag it travel". Claude searches, reads and files the bookmarks for you.
+- **Each person as themselves.** Everyone signs in with their own Karakeep API key (or email and password), so Claude sees exactly the bookmarks that person sees in Karakeep.
+- **Always matches your Karakeep version.** The tools are generated at startup from the OpenAPI spec of the Karakeep release you run, not from a list frozen into the image. Update Karakeep, restart the sidecar, and new fields and endpoints are there.
+- **A toolset sized for an assistant.** By default the 40 tools for bookmarks, lists, tags, highlights, assets and the account; feeds and backups stay off until you [turn them on](tools.md), server administration is never a tool.
+- **Works from any device.** Served over HTTP, so Claude on your laptop, phone or the web reaches it through a reverse proxy, and app clients sign in with OAuth.
+- **Runs as a sidecar.** One small container next to Karakeep.
 
-</div>
+```mermaid
+--8<-- "docs/diagrams/architecture.mmd"
+```

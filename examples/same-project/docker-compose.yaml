@@ -1,0 +1,20 @@
+# Karakeep's own compose file, with the Karakeep MCP server added as one more
+# service. Only the karakeep-mcp service and its volume are new.
+services:
+  web:
+    image: ghcr.io/karakeep-app/karakeep:release
+    # ... Karakeep's settings as they are ...
+
+  karakeep-mcp:
+    image: ghcr.io/marceltov/karakeep-mcp:latest
+    restart: unless-stopped
+    depends_on:
+      - web
+    env_file: karakeep-mcp.env
+    volumes:
+      - karakeep-mcp:/data
+    ports:
+      - "8081:8081"
+
+volumes:
+  karakeep-mcp:

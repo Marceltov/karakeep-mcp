@@ -1,10 +1,33 @@
 # Security
 
-- **The server holds no Karakeep key of its own.** Every request runs with the key of the person who signed in; Karakeep decides what that key may see, so one person never sees another's bookmarks.
-- **Keys at rest are encrypted** in the login store (mcp-login-oauth's Fernet store, keyed by `MCP_OAUTH_SECRET`). Claude only ever holds opaque OAuth tokens bound to this server.
-- **The email-and-password login** sends both straight to Karakeep's `apiKeys.exchange`, the endpoint Karakeep's browser extension uses. Neither is stored or logged; only the key Karakeep returns is kept. Karakeep limits it to 10 attempts in 15 minutes, and mcp-login-oauth slows down guessing on the login page as well.
-- **Disconnecting** a connector revokes its OAuth tokens at once, and deletes the `Claude` key the email-and-password login created. A pasted key is never deleted by this server.
-- **A key revoked in Karakeep** stops working on the next call; Claude is told to reconnect.
-- **TLS** to Karakeep is checked against the operating system's trust store (truststore).
+The Karakeep MCP server is a gate in front of Karakeep's API: every call carries a person's own Karakeep API key, and Karakeep decides what that key may do.
 
-Reporting a vulnerability: [`SECURITY.md`](https://github.com/Marceltov/karakeep-mcp/blob/main/SECURITY.md).
+## Keys in transit
+
+Use HTTPS between the client and the server (a [reverse proxy](reverse-proxy.md)); OAuth requires it. Plain HTTP with an API key is for networks you trust. Between the server and Karakeep the key travels as `Authorization: Bearer`, on the Docker network or the LAN.
+
+## What the server keeps
+
+In key mode, nothing: the client's key is forwarded per request. With OAuth, the store at `/data/oauth` holds per client the person's Karakeep API key and the server's own tokens, encrypted with a key derived from `MCP_OAUTH_SECRET`. Email and password go to Karakeep once and are never stored or logged. Losing the store costs everyone one new sign-in.
+
+## Keys made from a password
+
+Signing in with email and password creates an API key named *Claude* and the date in that person's Karakeep (*Settings → API keys*), one per sign-in. Disconnecting the connector deletes it. A key the person pasted is never deleted by the server.
+
+## Host allowlist
+
+FastMCP's DNS-rebinding protection is off by default, because the server is meant to be reached by LAN address or a public name and the key is the gate. Set `MCP_ALLOWED_HOSTS` to the names you serve it under to turn it on.
+
+## OAuth secrets
+
+`MCP_OAUTH_SECRET` encrypts the store; keep it in your password manager and the deployment's secret store, never in the compose file. Changing it signs everyone out. Tokens the server issues start with `kkmcp_`, so one that is stale is recognised as the server's and refused, never passed to Karakeep as an API key.
+
+## What the tools can't do
+
+- **Administer the server**: no `/admin/…` operation is a tool, in any configuration.
+- **Download a backup**: the ZIP of an account is not a tool.
+- **Exceed the key**: a key with limited scopes keeps its limits; the tools report the missing scope.
+
+## Startup errors
+
+A configuration the server can't start with makes it serve one `startup_error` tool that explains the reason, instead of crashing. `GET /health` answers `ok` without authentication.

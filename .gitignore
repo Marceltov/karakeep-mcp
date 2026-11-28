@@ -1,9 +1,16 @@
-.venv/
-__pycache__/
+# Python / uv
+**/.venv/
+**/__pycache__/
 *.pyc
 .pytest_cache/
-.ruff_cache/
-site/
-data/
-.env*
+
+# Local config with secrets. .env.live holds the API key of a REAL Karakeep
+# (see docker-compose.live.yaml) and must never be committed.
+.env
+.env.*
+!.env.live.example
 !.env.example
+*.token
+
+# MkDocs build output
+site/

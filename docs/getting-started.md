@@ -1,35 +1,56 @@
-# Run it
+# Quick start
 
-karakeep-mcp is one container. It needs to reach your Karakeep, and for claude.ai it needs a public HTTPS address of its own behind a reverse proxy.
+You need a running Karakeep and Docker. No checkout, no build.
 
-1. Put [`compose.yaml`](https://github.com/Marceltov/karakeep-mcp/blob/main/compose.yaml) and a copy of [`.env.example`](https://github.com/Marceltov/karakeep-mcp/blob/main/.env.example) named `.env` in a folder on the server.
-2. Fill in `.env` (all settings: [Configuration](configuration.md)):
+## 1. Add the Karakeep MCP server to your compose file
 
-    ```bash
-    KARAKEEP_URL=https://karakeep.example.com
-    MCP_BASE_URL=https://karakeep-mcp.example.com
-    MCP_OAUTH_SECRET=$(openssl rand -hex 32)   # write the value, not this line
-    ```
+One service next to Karakeep, pulling the prebuilt image:
 
-    `chmod 600 .env`, and keep the secret in your password manager.
+```yaml
+services:
+  # ... your existing Karakeep service, here called `web` ...
 
-3. Start it:
+  karakeep-mcp:
+    image: ghcr.io/marceltov/karakeep-mcp:latest
+    restart: unless-stopped
+    environment:
+      # Service name and port of Karakeep on the same compose network.
+      KARAKEEP_URL: http://web:3000
+      # Karakeep's address in a browser, for the links Claude gives you.
+      KARAKEEP_PUBLIC_URL: https://karakeep.example.com
+      # OAuth, for claude.ai and the Claude apps (see step 2).
+      MCP_BASE_URL: https://karakeep-mcp.example.com
+      MCP_OAUTH_SECRET: ${KARAKEEP_MCP_OAUTH_SECRET}
+    volumes:
+      - karakeep-mcp:/data
+    ports:
+      - "8081:8081"
 
-    ```bash
-    docker compose pull && docker compose up -d
-    curl -fsS http://localhost:8000/healthz   # {"status":"ok"}
-    ```
+volumes:
+  karakeep-mcp:
+```
 
-4. Put your reverse proxy in front: `https://karakeep-mcp.example.com` to port 8000, with no extra login in front of it (claude.ai can't pass one; the login page is the gate). The proxy passes `/mcp`, `/.well-known/*`, `/authorize`, `/token`, `/register`, `/revoke` and `/login` as they are.
+```bash
+docker compose up -d karakeep-mcp
+docker compose logs karakeep-mcp | head
+```
 
-    ```caddy
-    karakeep-mcp.example.com {
-        reverse_proxy 127.0.0.1:8000
-    }
-    ```
+The log names the spec it generated the tools from, for example `OpenAPI spec: https://raw.githubusercontent.com/karakeep-app/karakeep/v0.35.0/…`: the server asked your Karakeep for its version and took that release's spec. More variants are in the [compose examples](compose-examples.md); every setting is in [Configuration](configuration.md).
 
-5. Check it from outside: `curl -fsS https://karakeep-mcp.example.com/.well-known/oauth-authorization-server` shows the issuer.
+`MCP_OAUTH_SECRET` encrypts the sign-ins the server keeps; make one with `openssl rand -base64 32` and keep it in your password manager.
 
-Then [connect Claude](connecting.md).
+## 2. Make it reachable
 
-To follow releases instead of `main`, pin a version: `image: ghcr.io/marceltov/karakeep-mcp:0.1`.
+On a network you trust, `http://<host>:8081/mcp` with an API key in the `Authorization` header is enough. For claude.ai, the Claude apps and anything outside your LAN, put it behind a reverse proxy with TLS, on its own host name: see [Reverse proxy and TLS](reverse-proxy.md). OAuth needs that HTTPS address as `MCP_BASE_URL`.
+
+## 3. Connect your MCP client
+
+- [Claude.ai](claude-ai.md) (and with it the desktop and mobile apps): a custom connector with the URL `https://karakeep-mcp.example.com/mcp`.
+- [Claude Code](claude-code.md): `claude mcp add karakeep --scope user --transport http https://karakeep-mcp.example.com/mcp`, then `/mcp` to sign in.
+
+Signing in asks for a **Karakeep API key** (Karakeep → *Settings → API keys → New API key*), or your Karakeep email and password, which create a key for you.
+
+## Next steps
+
+- [Tools](tools.md): what is on by default, and how to add feeds and backups.
+- [Security](security.md): what the server keeps, and what the tools can't do.
