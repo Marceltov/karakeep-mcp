@@ -66,3 +66,17 @@ def test_env_example_lists_every_setting():
     read = set(re.findall(r'env\.get\("([A-Z_]+)"\)', (root / "src/karakeep_mcp/config.py").read_text()))
     example = (root / ".env.example").read_text()
     assert read and all(re.search(rf"^#? ?{name}=", example, re.M) for name in read), read
+
+
+async def test_server_icons_are_karakeeps_own(tmp_path):
+    env = {"KARAKEEP_URL": "http://10.0.0.1:3000", "KARAKEEP_PUBLIC_URL": URL}
+    # claude.ai connects with the initialize handshake; the icons travel in its serverInfo.
+    async with Client(build_server(settings(env, tmp_path)), mode="legacy") as c:
+        icons = c.initialize_result.serverInfo.icons or []
+    assert [(i.src, i.mime_type) for i in icons] == [(f"{URL}/icons/logo-icon.svg", "image/svg+xml"), (f"{URL}/favicon.ico", "image/x-icon")]
+
+
+def test_favicon_redirects_to_karakeeps(tmp_path):
+    with TestClient(asgi_app(build_server(s := settings(OAUTH, tmp_path)), s)) as http:
+        response = http.get("/favicon.ico", follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (302, f"{URL}/favicon.ico")
