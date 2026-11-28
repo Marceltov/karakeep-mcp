@@ -6,9 +6,10 @@ import sys
 import uvicorn
 from fastmcp import FastMCP
 from fastmcp.server.auth import AccessToken, TokenVerifier
+from mcp.types import Icon
 from mcp_login_oauth import BearerPrefixMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, RedirectResponse
 
 from .auth import KarakeepLogin, build_provider
 from .config import Settings, load_settings
@@ -42,11 +43,22 @@ def build_server(settings: Settings, client: KarakeepClient | None = None) -> Fa
     else:
         print("OAuth off (MCP_BASE_URL or MCP_OAUTH_SECRET not set): only Karakeep API keys in the Authorization header.", file=sys.stderr)
         auth = KarakeepKeyVerifier(KarakeepLogin(client))
-    mcp = FastMCP(name="Karakeep", instructions=INSTRUCTIONS, auth=auth)
+    # Karakeep's own icons, served by the Karakeep it fronts: a client shows the connector with Karakeep's logo,
+    # and this repository carries no copy of it.
+    icons = [
+        Icon(src=f"{settings.public_url}/icons/logo-icon.svg", mimeType="image/svg+xml"),
+        Icon(src=f"{settings.public_url}/favicon.ico", mimeType="image/x-icon"),
+    ]
+    mcp = FastMCP(name="Karakeep", instructions=INSTRUCTIONS, auth=auth, icons=icons)
 
     @mcp.custom_route("/healthz", methods=["GET"])
     async def healthz(_request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})
+
+    @mcp.custom_route("/favicon.ico", methods=["GET"])
+    async def favicon(_request: Request) -> RedirectResponse:
+        # Clients that take a connector's icon from its domain's favicon get Karakeep's.
+        return RedirectResponse(f"{settings.public_url}/favicon.ico", status_code=302)
 
     for module in ALL:
         module.register(mcp, client)

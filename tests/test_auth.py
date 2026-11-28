@@ -5,7 +5,7 @@ import pytest
 import respx
 from mcp_login_oauth import LoginRejected
 
-from karakeep_mcp.auth import LOGIN_FIELDS, KarakeepLogin
+from karakeep_mcp.auth import KarakeepLogin, login_fields
 from karakeep_mcp.config import load_settings
 from karakeep_mcp.karakeep import KarakeepClient
 
@@ -29,9 +29,22 @@ def login():
 
 
 def test_fields_put_email_and_password_in_one_collapsed_group():
-    assert [f.name for f in LOGIN_FIELDS] == ["api_key", "email", "password"]
-    assert LOGIN_FIELDS[0].group is None
-    assert LOGIN_FIELDS[1].group == LOGIN_FIELDS[2].group == "No API key at hand? Sign in with your Karakeep email and password"
+    fields = login_fields(URL)
+    assert [f.name for f in fields] == ["api_key", "email", "password"]
+    assert fields[0].group is None
+    assert fields[1].group == fields[2].group == "No API key at hand? Sign in with your Karakeep email and password"
+    assert [f.icon for f in fields] == ["key", "mail", "lock"]
+
+
+def test_api_key_field_links_to_karakeeps_key_page_and_names_the_scopes():
+    key = login_fields(URL)[0]
+    assert key.link == ("Open Karakeep", f"{URL}/settings/api-keys")
+    assert key.path == ("Settings", "API keys", "New API key")
+    # Karakeep's own labels from its key dialog, and exactly what the tools and the sign-in check use.
+    assert key.bullets == (
+        "Scopes: Full access, or Limited scopes with",
+        ("Bookmarks, Lists, Tags, Highlights: Read/write", "Attachments, User account: Read"),
+    )
 
 
 @respx.mock
@@ -39,6 +52,13 @@ async def test_api_key_checked_against_users_me(login):
     route = respx.get(ME).respond(json={"id": "u1"})
     assert await login.check_login(form(api_key="ak2_x")) == {"api_key": "ak2_x", "key_id": None}
     assert route.calls.last.request.headers["authorization"] == "Bearer ak2_x"
+
+
+@respx.mock
+async def test_key_without_the_user_scope_names_the_scope_to_add(login):
+    respx.get(ME).respond(403, json={"message": "API key is missing required scope: users:read"})
+    with pytest.raises(LoginRejected, match="User account: Read"):
+        await login.check_login(form(api_key="ak2_limited"))
 
 
 @respx.mock
