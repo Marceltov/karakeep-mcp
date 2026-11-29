@@ -12,16 +12,23 @@ SPEC_URL = server.RELEASE_SPEC_URL.format(version="0.36.1")
 
 
 def _serve(monkeypatch, responder):
-    """Replace httpx2.get (what fetch uses) and record the URLs asked for."""
-    calls = []
+    """A transport for the spec download (sesamcp's fetch) that records the URLs asked for."""
+    calls = _Calls()
 
-    def fake_get(url, **kw):
-        calls.append(url)
-        return responder(len(calls), httpx2.Request("GET", url))
+    def handler(request):
+        calls.append(str(request.url))
+        result = responder(len(calls), request)
+        if isinstance(result, Exception):
+            raise result
+        return result
 
-    monkeypatch.setattr(server.httpx2, "get", fake_get)
     monkeypatch.setattr(server.time, "sleep", lambda _s: None)
+    calls.transport = httpx2.MockTransport(handler)
     return calls
+
+
+class _Calls(list):
+    transport = None
 
 
 def _karakeep(_n, request):
@@ -40,7 +47,7 @@ def _clean_env(monkeypatch):
 def test_spec_is_the_running_releases(monkeypatch):
     monkeypatch.setenv(server.SERVER_ENV, "https://karakeep.example/")
     calls = _serve(monkeypatch, _karakeep)
-    spec, source = server.resolve_spec()
+    spec, source = server.resolve_spec(calls.transport)
     assert spec == MINI and source == SPEC_URL
     assert calls == ["https://karakeep.example/api/version", SPEC_URL]
     assert "/v0.36.1/packages/open-api/" in SPEC_URL
@@ -55,7 +62,7 @@ def test_version_is_retried_while_karakeep_boots(monkeypatch):
         return _karakeep(n, request)
 
     calls = _serve(monkeypatch, booting)
-    assert server.karakeep_version(wait=60) == "0.36.1"
+    assert server.karakeep_version(wait=60, transport=calls.transport) == "0.36.1"
     assert len(calls) == 3
 
 
@@ -68,14 +75,8 @@ def test_version_is_retried_while_karakeep_boots(monkeypatch):
 def test_falls_back_to_the_bundled_spec(monkeypatch, capsys, answer):
     monkeypatch.setenv(server.SPEC_WAIT_ENV, "0")
 
-    def respond(_n, request):
-        result = answer(request)
-        if isinstance(result, Exception):
-            raise result
-        return result
-
-    _serve(monkeypatch, respond)
-    spec, source = server.resolve_spec()
+    calls = _serve(monkeypatch, lambda _n, request: answer(request))
+    spec, source = server.resolve_spec(calls.transport)
     assert spec == SPEC and "bundled" in source
     assert "Falling back to the bundled snapshot" in capsys.readouterr().err
 
@@ -83,7 +84,7 @@ def test_falls_back_to_the_bundled_spec(monkeypatch, capsys, answer):
 def test_a_refused_request_is_not_retried(monkeypatch):
     calls = _serve(monkeypatch, lambda _n, r: httpx2.Response(403, request=r))
     with pytest.raises(RuntimeError, match="HTTP 403"):
-        server.fetch("http://karakeep:3000/api/version", wait=60)
+        server.fetch("http://karakeep:3000/api/version", wait=60, transport=calls.transport)
     assert len(calls) == 1
 
 

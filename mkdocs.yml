@@ -4,7 +4,7 @@ site_url: https://karakeep-mcp.marceltov.de/
 repo_url: https://github.com/Marceltov/karakeep-mcp
 repo_name: Marceltov/karakeep-mcp
 edit_uri: edit/main/docs/
-copyright: Copyright &copy; 2026 Marcel Bruckner. Licensed under <a href="https://github.com/Marceltov/karakeep-mcp/blob/main/LICENSE">MIT</a>
+copyright: Copyright &copy; 2026 Marcel Bruckner. Licensed under <a href="https://github.com/Marceltov/karakeep-mcp/blob/main/LICENSE">AGPL-3.0</a>
 
 # Diagram sources are embedded into pages.
 exclude_docs: |
@@ -30,6 +30,7 @@ nav:
           - Our own server, not upstream's stdio one: adr/0001-own-server-instead-of-upstreams-stdio-one.md
           - Tools from the running release's spec: adr/0002-tools-generated-from-the-releases-spec.md
           - Sign in with an API key, or a minted one: adr/0003-sign-in-with-an-api-key-or-a-minted-one.md
+          - Runs on Sesamcp, under the AGPL: adr/0004-runs-on-sesamcp-under-the-agpl.md
   - Project:
       - Contributing: contributing.md
 

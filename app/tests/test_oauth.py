@@ -1,4 +1,4 @@
-"""OAuth through mcp-login-oauth against a fake Karakeep. The library's own
+"""OAuth through Sesamcp's sign-in against a fake Karakeep. The library's own
 tests cover the OAuth machinery; these cover how this server plugs into it: the
 pasted API key, email and password exchanged for a key, a revoke that deletes
 only a key this server minted, and both mode."""

@@ -1,46 +1,37 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Karakeep MCP server: a standalone MCP server exposing the Karakeep REST API over HTTP.
 # Copyright (C) 2026 Marcel Bruckner
 #
-# Built after paperless-ngx-mcp (https://github.com/Marceltov/paperless-ngx-mcp) and kept in its
-# shape: one module, tools generated from the app's OpenAPI spec, a few hand-written where the
-# generated ones can't work.
+# Runs on Sesamcp (https://github.com/Marceltov/sesamcp): the spec loading, tool selection and
+# descriptions, the per-person credential on every call, the sign-in and the server frame come from
+# there. This module keeps what is Karakeep's: where its spec is, its toolsets and guides, the asset
+# tools, and the sign-in that mints a key from email and password.
 
 import base64
 import binascii
-import json
 import os
 import re
 import secrets
 import sys
 import time
-import traceback
-from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx2
-import uvicorn
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from fastmcp.server.dependencies import get_access_token
-from fastmcp.server.providers.openapi import OpenAPITool
 from fastmcp.utilities.types import File, Image
 from key_value.aio.protocols import AsyncKeyValue
-from mcp.server.auth.routes import validate_issuer_url
 from mcp.types import Icon, ToolAnnotations
-from mcp_login_oauth import (
-    BearerPrefixMiddleware,
-    LoginField,
-    LoginOAuthProvider,
-    LoginRejected,
-    PageTheme,
-    build_store,
-)
-from pydantic import AnyHttpUrl
-from starlette.requests import Request
-from starlette.responses import PlainTextResponse, RedirectResponse
+from sesamcp import server as frame
+from sesamcp.signin import LoginField, LoginOAuthProvider, LoginRejected, PageTheme, build_store
+from sesamcp.tools.auth import GrantAuth, TokenCaptureMiddleware, _incoming_auth, strip_scheme  # noqa: F401
+from sesamcp.tools.refusal import message as _message
+from sesamcp.tools.select import flatten_union, resolve_toolsets as _resolve_toolsets  # noqa: F401
+from sesamcp.tools.select import select_operations as _select_operations
+from sesamcp.tools.spec import SpecError, SpecSource, fetch as _fetch, load_spec, parse_spec  # noqa: F401
+from sesamcp.tools.spec import resolve_spec as _resolve_spec
 
 # Karakeep does not serve its OpenAPI spec; it lives in its repository
 # (packages/open-api), one per release tag. At startup the server asks the
@@ -114,113 +105,18 @@ OAUTH_TOKEN_PREFIX = "kkmcp_"
 # The salt of the first, hand-written server, whose grant has the same shape: its logins keep working.
 OAUTH_STORE_SALT = "karakeep-mcp-oauth"
 
-# Per-request holder for the incoming client Authorization header. Populated by
-# TokenCaptureMiddleware and read by KarakeepKeyAuth when calling Karakeep.
-_incoming_auth: ContextVar[str | None] = ContextVar("incoming_auth", default=None)
+
+def headers_for(grant: dict) -> dict[str, str]:
+    """Karakeep expects `Authorization: Bearer <key>`; the key is the grant's (or the raw header's)."""
+    return {"Authorization": f"Bearer {grant['api_key']}"}
 
 
-def strip_scheme(value: str) -> str:
-    """The bare key from an Authorization value: clients may send it raw or
-    with a `Bearer ` prefix."""
-    scheme, _, rest = value.strip().partition(" ")
-    return rest.strip() if scheme.lower() == "bearer" else value.strip()
+def KarakeepKeyAuth() -> GrantAuth:  # noqa: N802 — the name the tests and api_client use
+    """Every call to Karakeep carries the signed-in person's key (sesamcp's GrantAuth)."""
+    return GrantAuth(headers_for, static_variable="api_key")
 
 
-class KarakeepKeyAuth(httpx2.Auth):
-    """Forward the client's Karakeep API key to Karakeep.
-
-    With OAuth (see build_oauth_provider), FastMCP's request-scoped access
-    token carries the key in its grant (`claims["grant"]["api_key"]`).
-    Otherwise the key is the raw client header in the `_incoming_auth`
-    contextvar (set by TokenCaptureMiddleware). Karakeep expects
-    `Authorization: Bearer <key>`.
-    """
-
-    def auth_flow(self, request: httpx2.Request):
-        access = get_access_token()
-        raw = access.claims["grant"]["api_key"] if access else _incoming_auth.get()
-        key = strip_scheme(raw) if raw else ""
-        if not key:
-            raise RuntimeError("No client Authorization header available for the Karakeep call.")
-        request.headers["Authorization"] = f"Bearer {key}"
-        yield request
-
-
-def _message(response: httpx2.Response) -> str:
-    """Karakeep's own reason for an error answer, when it gives one."""
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text[:300] or f"HTTP {response.status_code}"
-    if isinstance(body, dict):
-        return str(body.get("message") or body.get("error") or body)
-    return str(body)
-
-
-async def explain_refusal(response: httpx2.Response) -> None:
-    """A response hook: turn Karakeep's 401 and 403 into errors that say what to do.
-
-    API keys have scopes (read or read/write per resource, or full access); a
-    call the key's scopes don't cover is a 403, which the generated tool would
-    report as a bare HTTP error.
-    """
-    if response.status_code not in (401, 403):
-        return
-    await response.aread()
-    request = response.request
-    what = f"{request.method} {request.url.path.removeprefix(API_PREFIX)}"
-    if response.status_code == 401:
-        raise ToolError(
-            f"Karakeep no longer accepts this API key ({what}): it was revoked or deleted. "
-            "The person has to sign in again (reconnect the connector)."
-        )
-    raise ToolError(
-        f"Karakeep refused {what} (HTTP 403): {_message(response)}. The person's API key lacks "
-        "the scope for this; they can widen it in Karakeep (Settings, API keys) or sign in again "
-        "with a key that has it."
-    )
-
-
-class TokenCaptureMiddleware:
-    """Pure-ASGI middleware that requires a client Authorization header on the
-    MCP endpoint and stashes it for the outgoing Karakeep call.
-
-    The key IS the auth: a request without one is rejected with 401 before it
-    reaches FastMCP; validity is enforced by Karakeep on the actual API call.
-    The health check and the favicon are always allowed. Implemented at the
-    ASGI layer (not BaseHTTPMiddleware) so it does not buffer the
-    streamable-HTTP response.
-    """
-
-    def __init__(self, app) -> None:
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope.get("path") in (HEALTH_PATH, FAVICON_PATH):
-            # Lifespan scopes and the open routes pass untouched.
-            await self.app(scope, receive, send)
-            return
-        headers = dict(scope.get("headers") or [])
-        authorization = headers.get(b"authorization", b"").decode()
-        if not authorization:
-            await send({
-                "type": "http.response.start",
-                "status": 401,
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"www-authenticate", b"Bearer"),
-                ],
-            })
-            await send({
-                "type": "http.response.body",
-                "body": b'{"error":"missing Authorization header"}',
-            })
-            return
-        token = _incoming_auth.set(authorization)
-        try:
-            await self.app(scope, receive, send)
-        finally:
-            _incoming_auth.reset(token)
+explain_refusal = frame.refusal_hook("Karakeep", API_PREFIX)
 
 
 def server_url() -> str:
@@ -231,217 +127,51 @@ def public_url() -> str:
     return (os.environ.get(PUBLIC_URL_ENV, "").strip() or server_url()).rstrip("/")
 
 
-def parse_spec(text: str, origin: str) -> dict:
-    """Parse an OpenAPI document (Karakeep publishes JSON)."""
-    if not text.strip():
-        raise RuntimeError(f"OpenAPI spec from {origin} is empty.")
-    try:
-        spec = json.loads(text)
-    except ValueError as e:
-        raise RuntimeError(f"OpenAPI spec from {origin} is not JSON: {e}") from e
-    if not isinstance(spec, dict) or not isinstance(spec.get("paths"), dict):
-        raise RuntimeError(f"OpenAPI spec from {origin} is not a valid OpenAPI document.")
-    return spec
+def fetch(url: str, wait: float, transport=None) -> httpx2.Response:
+    """GET `url`, retrying while Karakeep boots (sesamcp.tools.spec.fetch)."""
+    return _fetch(url, wait, transport=transport, sleep=time.sleep)
 
 
-def load_spec(spec_path: Path) -> dict:
-    """Parse an on-disk OpenAPI spec (the bundled snapshot, or an override)."""
-    if not spec_path.exists():
-        raise RuntimeError(f"OpenAPI spec not found at {spec_path}.")
-    return parse_spec(spec_path.read_text(), str(spec_path))
-
-
-def fetch(url: str, wait: float) -> httpx2.Response:
-    """GET `url`, retrying connection errors and 5xx answers for up to `wait`
-    seconds: Karakeep takes a while to boot, and in a compose file both
-    containers start together. Any other error answer won't fix itself and
-    fails at once."""
-    deadline = time.monotonic() + wait
-    while True:
-        try:
-            response = httpx2.get(url, timeout=30, follow_redirects=True)
-            if response.status_code < 500:
-                response.raise_for_status()
-                return response
-            problem = f"HTTP {response.status_code}"
-        except httpx2.HTTPStatusError as e:
-            raise RuntimeError(f"{url} answered HTTP {e.response.status_code}.") from e
-        except httpx2.HTTPError as e:
-            problem = str(e) or e.__class__.__name__
-        if time.monotonic() >= deadline:
-            raise RuntimeError(f"{url} not reachable after {wait:g}s ({problem}).")
-        time.sleep(2)
-
-
-def download_spec(url: str, wait: float = 0) -> dict:
-    return parse_spec(fetch(url, wait).text, url)
-
-
-def karakeep_version(wait: float) -> str:
+def karakeep_version(wait: float, transport=None) -> str:
     """The running Karakeep's version, e.g. "0.35.0"."""
     url = server_url() + VERSION_PATH
     try:
-        version = fetch(url, wait).json()["version"]
+        version = fetch(url, wait, transport).json()["version"]
     except (ValueError, KeyError, TypeError) as e:
-        raise RuntimeError(f"{url} did not name a version.") from e
+        raise SpecError(f"{url} did not name a version.") from e
     if not re.fullmatch(r"\d+\.\d+\.\d+", str(version)):
-        raise RuntimeError(f"{url} named the version {version!r}, which has no release tag.")
+        raise SpecError(f"{url} named the version {version!r}, which has no release tag.")
     return version
 
 
-def resolve_spec() -> tuple[dict, str]:
+def resolve_spec(transport=None) -> tuple[dict, str]:
     """The OpenAPI spec the tools are generated from, and where it came from.
 
-    Default: the spec of the release the instance runs, so the tools match it,
-    falling back to the bundled snapshot if the version or the spec can't be
-    fetched. KARAKEEP_API_SPEC pins it to a file or URL instead, with no
-    fallback: an explicit choice that doesn't work is an error.
-    """
+    Default: the spec of the release the instance runs, falling back to the bundled snapshot.
+    KARAKEEP_API_SPEC pins it to a file or URL instead, with no fallback."""
     wait = float(os.environ.get(SPEC_WAIT_ENV, DEFAULT_SPEC_WAIT))
     override = os.environ.get(SPEC_ENV, "").strip()
     if override:
-        if override.startswith(("http://", "https://")):
-            return download_spec(override), override
-        return load_spec(Path(override)), override
+        source = SpecSource(url=override, wait=wait) if override.startswith(("http://", "https://")) \
+            else SpecSource(file=Path(override))
+        return _resolve_spec(source, transport=transport)
     try:
-        url = RELEASE_SPEC_URL.format(version=karakeep_version(wait))
-        return download_spec(url), url
-    except RuntimeError as e:
+        url = RELEASE_SPEC_URL.format(version=karakeep_version(wait, transport))
+        return _resolve_spec(SpecSource(url=url, wait=0), transport=transport)
+    except SpecError as e:
         print(f"Could not download the OpenAPI spec: {e} Falling back to the bundled "
-              f"snapshot of Karakeep {BUNDLED_VERSION}, which may not match your version.",
-              file=sys.stderr)
+              f"snapshot of Karakeep {BUNDLED_VERSION}, which may not match your version.", file=sys.stderr)
         return load_spec(BUNDLED_SPEC), f"{BUNDLED_SPEC.name} (bundled, {BUNDLED_VERSION})"
 
 
-def toolset_of(path: str) -> str:
-    """`/bookmarks/{bookmarkId}/tags` -> `bookmarks`."""
-    return path.strip("/").split("/")[0]
-
-
 def resolve_toolsets() -> set[str] | None:
-    """The enabled toolsets from MCP_TOOLSETS; None means all of them.
-
-    `default` stands for DEFAULT_TOOLSETS, so `default,feeds` adds to the
-    defaults instead of replacing them.
-    """
-    raw = os.environ.get(TOOLSETS_ENV, "").strip().lower()
-    if not raw:
-        return set(DEFAULT_TOOLSETS)
-    names = {n.strip() for n in raw.split(",") if n.strip()}
-    if "all" in names:
-        return None
-    if "default" in names:
-        names = (names - {"default"}) | set(DEFAULT_TOOLSETS)
-    return names
-
-
-def flatten_union(schema: dict) -> dict:
-    """One object schema for a body that is an allOf of objects and a oneOf of
-    object variants (createBookmark: common fields, then link, text or asset).
-
-    FastMCP keeps only what every variant shares, so the tool would lose
-    `type`, `url` and `text`. Here every variant's fields are offered, the
-    discriminator's values are merged, and its description says which fields
-    each value needs. Karakeep validates the body itself. Anything else
-    (a $ref, a variant that isn't an inline object) is left as it is.
-    """
-    parts = schema.get("allOf") or ([schema] if "oneOf" in schema else None)
-    if not parts or any("$ref" in part for part in parts):
-        return schema
-    properties: dict = {}
-    required: set[str] = set()
-    needs: list[tuple[str, str, list[str]]] = []
-    for part in parts:
-        variants = part.get("oneOf")
-        if not variants:
-            properties.update(part.get("properties") or {})
-            required |= set(part.get("required") or ())
-            continue
-        if any("$ref" in v or "properties" not in v for v in variants):
-            return schema
-        required |= set.intersection(*(set(v.get("required") or ()) for v in variants))
-        for variant in variants:
-            for name, prop in variant["properties"].items():
-                known = properties.get(name)
-                if known and "enum" in known and "enum" in prop:
-                    merged = known["enum"] + [e for e in prop["enum"] if e not in known["enum"]]
-                    properties[name] = {**known, "enum": merged}
-                else:
-                    properties.setdefault(name, prop)
-            tag = next((n for n, p in variant["properties"].items() if len(p.get("enum", ())) == 1), None)
-            if tag:
-                rest = sorted(set(variant.get("required") or ()) - {tag})
-                needs.append((tag, variant["properties"][tag]["enum"][0], rest))
-    for tag, value, rest in needs:
-        prop = properties[tag]
-        line = f"`{value}` needs {', '.join(f'`{r}`' for r in rest)}" if rest else f"`{value}`"
-        properties[tag] = {**prop, "description": "; ".join(filter(None, (prop.get("description"), line)))}
-    flat = {"type": "object", "properties": properties}
-    if required:
-        flat["required"] = sorted(required)
-    return flat
-
-
-def normalize_operation(method: str, op: dict) -> dict:
-    """Fix the spots where the spec, taken literally, yields a tool that can't
-    make the request Karakeep expects: a union request body (see flatten_union)."""
-    content = (op.get("requestBody") or {}).get("content") or {}
-    body = content.get("application/json")
-    if not body or "schema" not in body:
-        return op
-    flat = flatten_union(body["schema"])
-    if flat is body["schema"]:
-        return op
-    return {
-        **op,
-        "requestBody": {
-            **op["requestBody"],
-            "content": {**content, "application/json": {**body, "schema": flat}},
-        },
-    }
+    """MCP_TOOLSETS: `default`, `all`, or a list (`default,feeds` adds to the defaults)."""
+    return _resolve_toolsets(DEFAULT_TOOLSETS, os.environ.get(TOOLSETS_ENV, ""))
 
 
 def select_operations(spec: dict, toolsets: set[str] | None) -> dict:
-    """Trim the spec to the operations that become generated tools.
-
-    Dropped, in order: everything in NEVER_EXPOSED; the operations replaced by
-    hand-written tools; toolsets that aren't enabled; and PUT wherever the same
-    path has PATCH -- a full replace needs every field re-sent, so the partial
-    update does the same job with half the tools and no accidental resets.
-    What remains goes through normalize_operation.
-    """
-    paths = {}
-    for path, item in spec["paths"].items():
-        if path.startswith(NEVER_EXPOSED) or path in REPLACED_PATHS:
-            continue
-        if toolsets is not None and toolset_of(path) not in toolsets:
-            continue
-        kept = {
-            method: normalize_operation(method, op) if _is_operation(op) else op
-            for method, op in item.items()
-            if not (method == "put" and "patch" in item)
-        }
-        if any(_is_operation(op) for op in kept.values()):
-            paths[path] = kept
-    return {**spec, "paths": paths}
-
-
-def _is_operation(value) -> bool:
-    return isinstance(value, dict) and "operationId" in value
-
-
-def register_routes(mcp: FastMCP) -> None:
-    """An unauthenticated health endpoint for container healthchecks, and the
-    favicon: claude.ai shows a connector's icon from the server's /favicon.ico,
-    so that sends it to Karakeep's own."""
-
-    @mcp.custom_route(HEALTH_PATH, methods=["GET"])
-    async def health(_request: Request):
-        return PlainTextResponse("ok")
-
-    @mcp.custom_route(FAVICON_PATH, methods=["GET"])
-    async def favicon(_request: Request):
-        return RedirectResponse(f"{public_url()}/favicon.ico", status_code=302)
+    """The spec trimmed to the generated tools (sesamcp.tools.select)."""
+    return _select_operations(spec, toolsets=toolsets, never_exposed=NEVER_EXPOSED, replaced=REPLACED_PATHS)
 
 
 def icons() -> list[Icon]:
@@ -490,11 +220,6 @@ READ_ONLY = ToolAnnotations(
     readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
 )
 
-CURSOR_NOTE = (
-    "Paginated: pass the result's `nextCursor` as `cursor` for the next page; "
-    "null means there is no more."
-)
-DELETE_NOTE = "Deletes permanently; this cannot be undone."
 
 # Hand-written descriptions for the tools a model reaches for most, and for
 # the ones where a wrong call is expensive. They replace the spec's text.
@@ -543,61 +268,6 @@ Delete a tag: it is removed from every bookmark that carries it. The bookmarks \
 stay. Cannot be undone.""",
 }
 
-
-def tool_annotations(method: str, name: str) -> ToolAnnotations:
-    """Behaviour hints for a generated tool, from its HTTP method.
-
-    GET reads. DELETE is destructive and idempotent, and so is PUT (it replaces)
-    unless listed as one that only adds. PATCH is an idempotent edit of single
-    fields. POST creates.
-    """
-    method = method.upper()
-    read_only = method == "GET"
-    return ToolAnnotations(
-        readOnlyHint=read_only,
-        destructiveHint=method == "DELETE" or (method == "PUT" and name not in NON_DESTRUCTIVE_PUTS),
-        idempotentHint=read_only or method in ("DELETE", "PUT", "PATCH"),
-        openWorldHint=name in OPEN_WORLD,
-    )
-
-
-def tool_description(route, name: str, spec_text: str) -> str:
-    """The description of a generated tool: the endpoint, then a hand-written
-    guide where there is one, else the spec's text plus a note on what the
-    method implies (paging, permanent deletion).
-    """
-    method = route.method.upper()
-    parts = [f"{method} {route.path}"]
-    if name in TOOL_GUIDES:
-        parts.append(TOOL_GUIDES[name].strip())
-    else:
-        if spec_text:
-            parts.append(spec_text)
-        if any(p.name == "cursor" for p in route.parameters):
-            parts.append(CURSOR_NOTE)
-        if method == "DELETE" and name.startswith("delete"):
-            parts.append(DELETE_NOTE)
-    return "\n\n".join(parts)
-
-
-def describe_tool(route, component) -> None:
-    """Fix up the metadata of a generated tool (mcp_component_fn, see build_server).
-
-    * Lead the description with the method and path, and follow it with a
-      hand-written guide or a note on the method (see tool_description).
-    * Add the read-only / destructive / idempotent hints (tool_annotations).
-    * Clear the output schema. With validate_output=False FastMCP reduces it to
-      "any object", which is wrong for the endpoints that answer with no body
-      (204 on delete, detach and add-to-list): clients that check a result
-      against its schema then reject a call that succeeded.
-    """
-    if not isinstance(component, OpenAPITool):
-        return
-    component.description = tool_description(
-        route, component.name, (component.description or "").strip()
-    )
-    component.annotations = tool_annotations(route.method, component.name)
-    component.output_schema = None
 
 
 def register_asset_tools(mcp: FastMCP, client: httpx2.AsyncClient) -> None:
@@ -650,49 +320,6 @@ def register_asset_tools(mcp: FastMCP, client: httpx2.AsyncClient) -> None:
             raise ToolError(f"Karakeep rejected the upload (HTTP {response.status_code}): {_message(response)}")
         return response.json()
 
-
-def resolve_auth_mode() -> str:
-    """Pick token / oauth / both from the environment.
-
-    Unset MCP_AUTH_MODE means `both` when OAuth is configured, else `token` with
-    a warning -- so a deployment without the OAuth variables just works.
-    An explicit oauth/both without its config is an error (-> startup_error).
-    """
-    mode = os.environ.get(AUTH_MODE_ENV, "").strip().lower()
-    missing = [
-        v for v in (BASE_URL_ENV, OAUTH_SECRET_ENV) if not os.environ.get(v, "").strip()
-    ]
-    if not mode:
-        if missing:
-            print(f"OAuth disabled: {' and '.join(missing)} not set; accepting raw "
-                  f"Karakeep API keys only.", file=sys.stderr)
-            return "token"
-        return "both"
-    if mode not in AUTH_MODES:
-        raise RuntimeError(
-            f"{AUTH_MODE_ENV}={mode!r} is invalid; use one of {', '.join(AUTH_MODES)}."
-        )
-    if mode != "token" and missing:
-        raise RuntimeError(f"{AUTH_MODE_ENV}={mode} requires {' and '.join(missing)}.")
-    return mode
-
-
-def validate_base_url() -> str:
-    """MCP_BASE_URL as an OAuth issuer: HTTPS, or plain http for localhost only."""
-    base_url = os.environ[BASE_URL_ENV].strip().rstrip("/")
-    try:
-        validate_issuer_url(AnyHttpUrl(base_url))
-    except ValueError as e:
-        raise RuntimeError(
-            f"{BASE_URL_ENV}={base_url!r} is not a valid OAuth issuer: {e} "
-            f"(plain http is only allowed for localhost)."
-        ) from e
-    return base_url
-
-
-def build_oauth_store() -> AsyncKeyValue:
-    """Fernet-encrypted file store under OAUTH_STORE_DIR (mcp-login-oauth)."""
-    return build_store(OAUTH_STORE_DIR, os.environ[OAUTH_SECRET_ENV], OAUTH_STORE_SALT)
 
 
 # The login page in Karakeep's design: its theme variables (apps/web, shadcn
@@ -792,7 +419,7 @@ def build_oauth_provider(
     store: AsyncKeyValue | None = None,
     theme: PageTheme | None = None,
 ) -> LoginOAuthProvider:
-    """OAuth whose login is a Karakeep API key (mcp-login-oauth).
+    """OAuth whose login is a Karakeep API key (Sesamcp's sign-in).
 
     A pasted key is checked against /api/v1/users/me. Email and password are
     exchanged for a new key named after Claude (key_name; tRPC apiKeys.exchange), which a
@@ -857,10 +484,25 @@ def build_oauth_provider(
     )
 
 
+
+def resolve_auth_mode() -> str:
+    """token / oauth / both from MCP_AUTH_MODE (sesamcp.server.resolve_auth_mode)."""
+    return frame.resolve_auth_mode(os.environ)
+
+
+def validate_base_url() -> str:
+    """MCP_BASE_URL as an OAuth issuer: HTTPS, or plain http for localhost only."""
+    return frame.validate_base_url(os.environ[BASE_URL_ENV])
+
+
+def build_oauth_store() -> AsyncKeyValue:
+    """Fernet-encrypted file store under OAUTH_STORE_DIR."""
+    return build_store(OAUTH_STORE_DIR, os.environ[OAUTH_SECRET_ENV], OAUTH_STORE_SALT)
+
+
 def api_client() -> httpx2.AsyncClient:
-    """The client every tool calls Karakeep with: the spec's paths are relative
-    to /api/v1, and the key comes from the request (KarakeepKeyAuth)."""
-    return httpx2.AsyncClient(base_url=server_url() + API_PREFIX, auth=KarakeepKeyAuth(), timeout=60)
+    """The client every tool calls Karakeep with: the spec's paths are relative to /api/v1."""
+    return httpx2.AsyncClient(base_url=server_url() + API_PREFIX, timeout=60)
 
 
 def build_server(
@@ -868,119 +510,37 @@ def build_server(
     auth: LoginOAuthProvider | None = None,
     spec: dict | None = None,
 ) -> FastMCP:
-    """Turn the Karakeep OpenAPI spec into a FastMCP server, one tool per
-    enabled operation. The API key is supplied per request by the client (see
-    TokenCaptureMiddleware / KarakeepKeyAuth), so no key is read here.
+    """Karakeep's spec as tools (sesamcp.server.build_server), plus the asset tools.
 
-    `client` and `spec` are injectable for testing; in production the spec is
-    the running release's (see resolve_spec) and the client is api_client().
-    `auth` enables OAuth (see build_oauth_provider); None keeps plain key
-    pass-through.
-    """
+    `client` and `spec` are injectable for testing; in production the spec is the running release's
+    (see resolve_spec) and the client is api_client(). `auth` enables OAuth; None keeps plain key
+    pass-through."""
     if spec is None:
         spec, source = resolve_spec()
         print(f"OpenAPI spec: {source}", file=sys.stderr)
-    client = client or api_client()
-    client.event_hooks = {
-        **client.event_hooks,
-        "response": [*client.event_hooks["response"], explain_refusal],
-    }
-
-    # Most of the API fits FastMCP's JSON-in/JSON-out assumption. What doesn't
-    # is handled in one of three ways, because it fails at different layers:
-    #
-    #   * a union request body (createBookmark) -- a *schema* problem, fixed in
-    #     the spec before generation -> normalize_operation.
-    #   * the asset file download and the multipart upload -- *behavior*
-    #     problems that need a real request, so the generated tools are left
-    #     out of the spec and replaced -> register_asset_tools.
-    #   * operations that must never be tools at all -> NEVER_EXPOSED.
-    mcp = FastMCP.from_openapi(
-        openapi_spec=select_operations(spec, resolve_toolsets()),
-        client=client,
-        name="Karakeep MCP",
-        instructions=instructions(),
-        icons=icons(),
-        auth=auth,
-        # The live API doesn't always match its own spec, so response
-        # validation would reject otherwise-successful calls. Return the real
-        # response instead.
-        validate_output=False,
-        mcp_component_fn=describe_tool,
-    )
-    register_asset_tools(mcp, client)
-    register_routes(mcp)
-    return mcp
+    return frame.build_server(
+        name="Karakeep MCP", service_name="Karakeep", spec=spec, headers_for=headers_for,
+        static_variable="api_key", client=client or api_client(), auth=auth,
+        toolsets=resolve_toolsets(), never_exposed=NEVER_EXPOSED, replaced=REPLACED_PATHS,
+        guides=TOOL_GUIDES, permission_hint="Settings, API keys",
+        annotation_sets={"non_destructive": NON_DESTRUCTIVE_PUTS, "open_world": OPEN_WORLD},
+        instructions=instructions(), icons=icons(), favicon=f"{public_url()}/favicon.ico",
+        extra=register_asset_tools)
 
 
 def build_error_server(error: BaseException) -> FastMCP:
-    """Stand-in MCP server that reports a startup failure over a live
-    connection instead of dying with an opaque error. Reached if the OpenAPI
-    spec can't be loaded or the auth configuration is invalid.
-    """
-    summary = str(error).strip() or error.__class__.__name__
-    detail = "".join(
-        traceback.format_exception(type(error), error, error.__traceback__)
-    ).strip()
-    mcp = FastMCP(
-        name="Karakeep MCP (startup failed)",
-        instructions=(
-            f"This Karakeep MCP server FAILED TO START and exposes no Karakeep tools.\n\n"
-            f"Reason: {summary}\n\nFix the configuration and restart. Call the "
-            f"`startup_error` tool for the full error."
-        ),
-    )
-    register_routes(mcp)
-
-    @mcp.tool
-    def startup_error() -> str:
-        """Explain why this Karakeep MCP server failed to start."""
-        return (
-            "The Karakeep MCP server failed to start, so no Karakeep tools are "
-            f"available.\n\n--- Full error ---\n{detail}"
-        )
-
-    return mcp
+    """A stand-in that reports a startup failure over a live connection."""
+    return frame.build_error_server("Karakeep MCP", error)
 
 
 def wrap_app(inner, mode: str):
-    """Put the auth-mode's ASGI gate in front of FastMCP's app."""
+    """The auth mode's gate in front of FastMCP's app (as sesamcp.server.build_http_app does)."""
     if mode == "token":
         return TokenCaptureMiddleware(inner)
     if mode == "both":
-        # Token-mode clients may send the raw key without `Bearer `; FastMCP
-        # only reads Bearer, then verify_static passes it through.
+        from sesamcp.signin import BearerPrefixMiddleware
         return BearerPrefixMiddleware(inner)
     return inner
-
-
-def serve(mcp: FastMCP, mode: str = "token") -> None:
-    """Serve an MCP server over streamable HTTP using the MCP_* environment
-    configuration. In `token` mode TokenCaptureMiddleware gates the endpoint;
-    otherwise FastMCP's OAuth middleware does (see build_oauth_provider)."""
-    host = os.environ.get(MCP_HOST_ENV, DEFAULT_HOST)
-    port = int(os.environ.get(MCP_PORT_ENV, DEFAULT_PORT))
-    path = os.environ.get(MCP_PATH_ENV, DEFAULT_PATH)
-
-    # FastMCP's streamable-HTTP transport does DNS-rebinding protection: by
-    # default it 421s any Host header that isn't localhost. This server is meant
-    # to be reached by LAN IP or (behind a reverse proxy) a public domain, and
-    # the key is the real gate -- so leave the Host allowlist open by default
-    # and only restrict when MCP_ALLOWED_HOSTS is set.
-    allowed = os.environ.get(MCP_ALLOWED_HOSTS_ENV, "").strip()
-    if allowed:
-        hosts = [h.strip() for h in allowed.split(",") if h.strip()]
-        inner = mcp.http_app(path=path, allowed_hosts=hosts)
-        print(f"Host protection ON; allowed hosts (plus localhost): {hosts}", file=sys.stderr)
-    else:
-        inner = mcp.http_app(path=path, host_origin_protection=False)
-        print(f"Host protection OFF (any Host accepted) -- set {MCP_ALLOWED_HOSTS_ENV} "
-              f"to restrict.", file=sys.stderr)
-    app = wrap_app(inner, mode)
-
-    print(f"Serving Karakeep MCP on http://{host}:{port}{path} (auth mode: {mode})",
-          file=sys.stderr)
-    uvicorn.run(app, host=host, port=port)
 
 
 def main():
@@ -989,11 +549,11 @@ def main():
         mode = resolve_auth_mode()
         auth = None if mode == "token" else build_oauth_provider(mode)
         mcp = build_server(auth=auth)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 — every cause is shown by the error server
         print(f"Error: failed to build Karakeep MCP server: {e}", file=sys.stderr)
         mode = "token"
         mcp = build_error_server(e)
-    serve(mcp, mode)
+    frame.serve(mcp, mode)
 
 
 if __name__ == "__main__":
