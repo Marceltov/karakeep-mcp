@@ -32,9 +32,9 @@ sequenceDiagram
   G-->>M: OpenAPI spec, 55 operations
   M->>M: Keep the enabled toolsets,<br>drop admin and the backup download
   M->>M: Flatten createBookmark's union body
-  M->>M: from_openapi → 38 tools<br>+ 2 written by hand
+  M->>M: 40 tools
   Note over M: Version or spec unavailable:<br>use the bundled snapshot.
-  M->>M: Serve /mcp behind the<br>auth-mode gate
+  M->>M: Serve /mcp behind the sign-in
 ```
 
 The trimming is what makes the result usable:
@@ -45,7 +45,7 @@ The trimming is what makes the result usable:
 - **One repair.** `createBookmark` takes a body that is a union of link, text and asset bookmarks; FastMCP would keep only the fields they share and lose `type`, `url` and `text`. The server merges the variants into one object before generating the tool, and the `type` parameter says which fields each value needs.
 - **Output schemas are cleared.** Karakeep answers some calls with an empty body; a declared schema would make strict clients reject calls that succeeded.
 
-Two operations need real code and are replaced by hand-written tools of the same name: the multipart upload (`uploadAsset`) and the download of an asset's file (`getAsset`), which comes back as an image or a file.
+**Files.** `uploadAsset` takes a file as base64, or over plain HTTP at `POST /upload/uploadAsset`. `getAsset` returns an image as an image and anything else as a file.
 
 A refused call comes back as an error that says what to do: a `403` names the missing scope and where to add it, a `401` says to sign in again.
 
@@ -85,17 +85,17 @@ sequenceDiagram
     M->>K: GET /api/v1/users/me
   else Email and password
     P->>M: Email and password
-    M->>K: apiKeys.exchange<br>(a new key "Claude, <date>")
+    M->>K: apiKeys.exchange<br>(a new key "<app>, <date>")
   end
   K-->>M: OK, or why not
   M->>M: Keep the key, encrypted (/data/oauth)
-  M-->>C: Authorization code → access and refresh tokens (kkmcp_…)
+  M-->>C: Authorization code → access and refresh tokens (sesamcp_…)
   C->>M: tools/call with the access token
   M->>K: REST call with the kept key
 ```
 
-Disconnecting (revoking the refresh token) drops the server's tokens and, for a key made from the password, deletes that key in Karakeep. A pasted key is left alone. The OAuth machinery (registration, PKCE, rotation, the pages) is [mcp-login-oauth](https://github.com/Marceltov/mcp-login-oauth).
+Disconnecting (revoking the refresh token) drops the server's tokens and, for a key made from the password, deletes that key in Karakeep. A pasted key is left alone. The OAuth machinery (registration, PKCE, rotation, the pages) is [Sesamcp](https://sesamcp.marceltov.de).
 
 ## Startup errors and health
 
-A configuration the server can't start with (an invalid `MCP_AUTH_MODE`, OAuth without its variables, a pinned spec that can't be read) doesn't crash the container: it serves a single `startup_error` tool that explains what is wrong, so the client shows the reason. `GET /health` answers `ok` without authentication, for container health checks.
+A missing variable or a wrong config stops the container with the reason in its log. When no OpenAPI spec can be loaded, the server runs with a single `startup_error` tool, so the client shows the reason. `GET /health` answers `ok` without authentication, for container health checks.

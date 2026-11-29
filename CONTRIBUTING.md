@@ -1,13 +1,13 @@
 # Contributing
 
-Everything runs in Docker; `uv` is used for the Python side (`app/`). There are two development stacks.
+Everything runs in Docker; `uv` runs the tests. There are two development stacks.
 
 ## The seeded dev stack
 
 A throwaway Karakeep with sample data, plus the MCP server built from local source. Use it for anything that writes.
 
 ```bash
-docker compose up -d --build        # rebuild after any change under app/
+docker compose up -d --build        # rebuild after any change under config/
 curl http://localhost:9291/health   # -> ok
 ```
 
@@ -41,7 +41,7 @@ Only the MCP server, built from local source, against a Karakeep you already run
 ```bash
 cp .env.live.example .env.live      # set KARAKEEP_URL, and KARAKEEP_API_KEY for the smoke test
 docker compose --env-file .env.live -f docker-compose.live.yaml up -d --build
-cd app && uv run --env-file ../.env.live python ../dev/live-smoke.py
+uv run --env-file .env.live python dev/live-smoke.py
 ```
 
 The smoke test calls reading tools only. Tools called through this stack by hand change real bookmarks.
@@ -50,9 +50,9 @@ The smoke test calls reading tools only. Tools called through this stack by hand
 
 ```bash
 ./run-tests.sh            # fresh stack, the whole suite, teardown
-cd app && uv run pytest   # against whatever is running; live tests skip without the stack
+uv run pytest   # against whatever is running; live tests skip without the stack
 ```
 
-- Unit tests (`app/tests/test_*.py`) run against a mock Karakeep and need no network.
-- Live tests (`app/tests/live/`) run against the dev stack. Every default tool needs one, or an entry with a reason in `_UNTESTED` in `test_coverage.py`.
+- Unit tests (`tests/test_*.py`) run against a mock Karakeep and need no network.
+- Live tests (`tests/live/`) run against the dev stack. Every default tool needs one, or an entry with a reason in `_UNTESTED` in `test_coverage.py`.
 - The live tests' target is pinned to the dev stack and never read from the environment (`test_live_target.py`).

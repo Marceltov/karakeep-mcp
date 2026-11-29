@@ -36,11 +36,11 @@ wait_for_health() {
 
 run_pytest() {
   if command -v uv >/dev/null 2>&1; then
-    ( cd app && uv run pytest "$@" )
+    uv run pytest "$@"
   else
     # No uv on this machine: run the tests in uv's own image instead, on the
     # host network so localhost:9290/9291 are the dev stack.
-    docker run --rm --network host -v "$REPO_ROOT/app:/app" -w /app \
+    docker run --rm --network host -v "$REPO_ROOT:/app" -w /app \
       -e UV_PROJECT_ENVIRONMENT=/tmp/venv -e UV_CACHE_DIR=/tmp/uv-cache \
       ghcr.io/astral-sh/uv:python3.12-bookworm-slim uv run pytest "$@"
   fi

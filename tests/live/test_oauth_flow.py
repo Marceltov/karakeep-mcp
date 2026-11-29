@@ -76,13 +76,13 @@ def test_wrong_password_is_said_and_keeps_the_login_open():
 
 
 def test_password_login_mints_a_key_that_revoke_deletes():
-    """Email and password become a key named Claude (and the date) in the person's settings;
+    """Email and password become a key named after the app (and the date) in the person's settings;
     revoking the connector deletes exactly that key, and no other."""
     with httpx.Client(base_url=BASE) as http:
         tokens = _login(http, {"email": EMAIL, "password": PASSWORD})
         assert run_async(_me(tokens["access_token"]))["email"] == EMAIL
         before = {k["id"]: k["name"] for k in api_keys()}
-        assert any(name.startswith("Claude, ") for name in before.values())
+        assert any(name.startswith("live-oauth, ") for name in before.values())
         r = http.post("/revoke", data={"token": tokens["refresh_token"], "client_id": tokens["client_id"]})
         assert r.status_code == 200
         dead = http.post("/mcp", json={}, headers={"Authorization": f"Bearer {tokens['access_token']}"})

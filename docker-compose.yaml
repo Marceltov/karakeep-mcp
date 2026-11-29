@@ -1,7 +1,7 @@
 # Development stack: a throwaway Karakeep seeded with sample bookmarks, plus
 # the MCP server built from local source.
 #
-#   docker compose up -d --build     # rebuild after any change under app/
+#   docker compose up -d --build     # rebuild after any change under config/
 #   docker compose down -v           # throw the instance away (resets the seed)
 #
 # Karakeep: http://localhost:9290  (dev@example.com / karakeep-mcp)
@@ -49,7 +49,7 @@ services:
   # bookmarks, lists, a highlight), then exits. Does nothing when the account
   # already exists.
   seed:
-    build: .
+    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.2.0}"}}
     restart: "no"
     depends_on:
       karakeep:
@@ -63,7 +63,7 @@ services:
   karakeep-mcp:
     # Build the image from the local source for development. Swap for
     # `image: ghcr.io/marceltov/karakeep-mcp:latest` to use the published one.
-    build: .
+    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.2.0}"}}
     restart: unless-stopped
     # Starting after the seed means a healthy MCP is a seeded Karakeep, which
     # is all run-tests.sh has to wait for.

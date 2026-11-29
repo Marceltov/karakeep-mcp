@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Karakeep as MCP tools, run by Sesamcp: https://sesamcp.marceltov.de/configuration/
+# KARAKEEP_URL is where the server reaches Karakeep, KARAKEEP_PUBLIC_URL where people do.
+service_name: Karakeep
+favicon: ${KARAKEEP_PUBLIC_URL:-${KARAKEEP_URL}}/favicon.ico
+icons:
+  - {src: "${KARAKEEP_PUBLIC_URL:-${KARAKEEP_URL}}/icons/logo-icon.svg", mime_type: image/svg+xml, sizes: [any]}
+  - {src: "${KARAKEEP_PUBLIC_URL:-${KARAKEEP_URL}}/favicon.ico", mime_type: image/x-icon}
+permission_hint: Settings, API keys
+
+openapi:
+  api_url: ${KARAKEEP_URL}/api/v1
+  # Karakeep serves no spec: it is taken from the release the instance runs. The bundled one is 0.35.0's.
+  spec:
+    version_url: ${KARAKEEP_URL}/api/version
+    template: https://raw.githubusercontent.com/karakeep-app/karakeep/v{version}/packages/open-api/karakeep-openapi-spec.json
+    bundled: karakeep-api.openapi.json
+    wait: ${KARAKEEP_SPEC_WAIT:-60}
+  # Feeds and backups administer the account rather than read and file: MCP_TOOLSETS=default,feeds,backups adds them.
+  toolsets: [bookmarks, lists, tags, highlights, users, assets]
+  never_exposed: [/admin/, "/backups/{backupId}/download"]
+  # What can be put back: the bookmark, the tag and the list stay.
+  not_destructive: [addBookmarkToList, removeBookmarkFromList, detachTagsFromBookmark]
+  # A link is crawled, a summary is made by the AI provider, a feed is fetched.
+  open_world: [createBookmark, summarizeBookmark, fetchFeedNow]
+  guides:
+    searchBookmarks: |-
+      Search the person's bookmarks. `q` takes free words plus Karakeep's qualifiers, which can be combined and negated with `-`: `#tag`, `list:name`, `is:fav`, `is:archived`, `is:tagged`, `is:inlist`, `is:link`/`is:text`/`is:media`, `url:example.com`, `after:YYYY-MM-DD`, `before:YYYY-MM-DD`. Free words match titles, content, descriptions and notes.
+
+      Keep results small: pass includeContent=false and a `limit` of about 10; read a bookmark's text with getBookmarkReadableContent once you know which one you need. `sortOrder` is relevance (default) or asc/desc by date. Paginated: pass `nextCursor` as `cursor`.
+    listBookmarks: |-
+      List the person's bookmarks, newest first, optionally only `archived` or `favourited` ones. To find something, use searchBookmarks instead of paging through this. Pass includeContent=false unless you need the content. Paginated: pass `nextCursor` as `cursor`; null means there is no more.
+    getBookmarkReadableContent: |-
+      Read a bookmark's text as markdown (format=markdown) or plain text, in chunks of at most `maxChars`. When the result carries a `nextCursor`, pass it as `cursor` to read on. This is the way to read a bookmark; getBookmark returns its metadata.
+    createBookmark: |-
+      Save a bookmark. `type` is `link` (with `url`; Karakeep crawls the page, takes title and content from it and tags it in the background), `text` (with `text`, a note) or `asset` (with `assetType` and `assetId` of an uploaded asset). `title`, `note`, `favourited` and `archived` are optional. A link that is already bookmarked comes back as the existing bookmark (alreadyExists); check with checkBookmarkUrl first when it matters.
+    createList: |-
+      Create a list. `name` and `icon` (one emoji) are required. `type` is `manual` (default; add bookmarks with addBookmarkToList) or `smart` with a `query` in searchBookmarks' syntax, which then holds every matching bookmark. `parentId` nests it under another list.
+    createHighlight: |-
+      Highlight a passage of a bookmark: `bookmarkId`, the passage's `text`, its `startOffset` and `endOffset` in the bookmark's text, a `color` (yellow, red, green or blue) and a `note`. Send `note` even when there is none (an empty string): Karakeep rejects a highlight without it, although the spec marks it optional.
+    deleteTag: |-
+      Delete a tag: it is removed from every bookmark that carries it. The bookmarks stay.
+    getAsset: |-
+      Fetch an asset's file: a bookmark's screenshot, banner image, uploaded image or PDF. Images come back as images. The asset IDs are in a bookmark's `assets`. For a file over the size limit, getAssetSignedUrl gives a link instead. To read a bookmark's text, use getBookmarkReadableContent.
+    uploadAsset: |-
+      Upload a file as a new asset: an image or a PDF, with a `filename` that has the right extension. Returns the asset's `assetId`; save it as a bookmark with createBookmark (`type`=asset, `assetType` image or pdf, `assetId`), or attach it to a bookmark with attachAssetToBookmark.
+
+fields:
+  - name: api_key
+    label: Karakeep API key
+    type: password
+    trim: true
+    autocomplete: "off"
+    icon: key
+    link: {text: Open Karakeep, url: "${KARAKEEP_PUBLIC_URL:-${KARAKEEP_URL}}/settings/api-keys"}
+    path: [Settings, API keys, New API key]
+    bullets: {label: 'Scopes: Full access, or Limited scopes with', items: ['Bookmarks, Lists, Tags, Highlights: Read/write', 'Attachments, User account: Read']}
+  - {name: email, label: Email, autocomplete: username, icon: mail, group: &password 'No API key at hand? Sign in with your Karakeep email and password'}
+  - name: password
+    label: Password
+    type: password
+    autocomplete: current-password
+    icon: lock
+    group: *password
+    hint: >-
+      Creates an API key named after the connecting app and the date in your account. Accounts that sign in
+      only through single sign-on have no password: use an API key.
+
+login:
+  verify:
+    fields: [api_key]
+    request: {url: "${KARAKEEP_URL}/api/v1/users/me", headers: {Authorization: "Bearer {api_key}"}}
+  # The web app's own procedures: trading a password for a key, and revoking one, exist only there.
+  exchange:
+    fields: [email, password]
+    error: error.json.data.code
+    steps:
+      - request:
+          url: ${KARAKEEP_URL}/api/trpc/apiKeys.exchange
+          # Karakeep refuses a second key of the same name.
+          json: {json: {keyName: "{client_name}, {date} ({random})", email: "{email}", password: "{password}"}}
+        take: {api_key: result.data.json.key, key_id: result.data.json.id}
+messages:
+  UNAUTHORIZED: Wrong email or password.
+  TOO_MANY_REQUESTS: "Too many attempts: Karakeep allows 10 in 15 minutes. Try again later."
+  "401": Karakeep does not accept this API key.
+  "403": "This API key may not read your user account: give it the scope User account: Read, or Full access."
+revoke:
+  url: ${KARAKEEP_URL}/api/trpc/apiKeys.revoke
+  headers: {Authorization: "Bearer {api_key}"}
+  json: {json: {id: "{key_id}"}}
+upstream_headers: {Authorization: "Bearer {api_key}"}
+static_tokens: api_key
+
+# Karakeep's theme (apps/web), as hex. The focus ring is the ink colour: Karakeep's pale one is 2.6:1 on white.
+theme:
+  logo: logo.svg
+  logo_ratio: 3.6024
+  light:
+    bg: '#f1f5f9'
+    card: '#ffffff'
+    field: '#ffffff'
+    ink: '#020817'
+    muted: '#4c5b70'
+    line: '#e2e8f0'
+    hair: '#e2e8f0'
+    accent: '#0f172a'
+    accent-hover: '#1e293b'
+    on-accent: '#f8fafc'
+    focus: '#0f172a'
+    danger: '#e7000b'
+    danger-bg: '#fef2f2'
+    font: Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif
+    font-heading: Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif
+    font-eyebrow: Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif
+    radius: 8px
+    radius-sm: 6px
+    logo-height: 2.5rem
+  dark:
+    bg: '#030303'
+    card: '#121212'
+    field: '#030303'
+    ink: '#f5f5f5'
+    muted: '#a8a8a8'
+    line: '#252525'
+    hair: '#1b1b1b'
+    accent: '#3268f1'
+    accent-hover: '#5683f4'
+    on-accent: '#ffffff'
+    focus: '#3268f1'
+    danger: '#ff6467'
+    danger-bg: rgba(255,100,103,.1)
+
+instructions: |-
+  Tools for one person's Karakeep (bookmarks, notes and read-later), acting as the signed-in person.
+
+  Working with it:
+  - Find bookmarks with searchBookmarks: free words plus Karakeep's qualifiers (#tag, list:name, is:fav, is:archived, after:YYYY-MM-DD, before:YYYY-MM-DD, url:example.com). Pass includeContent=false and a small limit: a bookmark's content can be long. Read one bookmark's text with getBookmarkReadableContent.
+  - Results come in pages: pass a result's `nextCursor` as `cursor` for the next page; a null `nextCursor` means there is no more.
+  - Before saving a link, checkBookmarkUrl says whether it is already bookmarked.
+  - Tags, lists and highlights are referenced by ID. attachTagsToBookmark also takes tag names (`tagName`) and creates the ones that don't exist.
+  - Give the person links into Karakeep: a bookmark is ${KARAKEEP_PUBLIC_URL:-${KARAKEEP_URL}}/dashboard/preview/<id>, a list ${KARAKEEP_PUBLIC_URL:-${KARAKEEP_URL}}/dashboard/lists/<id>, a tag ${KARAKEEP_PUBLIC_URL:-${KARAKEEP_URL}}/dashboard/tags/<id>.
+  - Changes apply at once. Tools marked destructive delete or replace: say what will be affected and get the person's confirmation first, above all for deleteBookmark, deleteList and deleteTag (a deleted tag leaves every bookmark).
+  - An error that names a missing scope means the person's API key may not do that; tell them which scope it needs.
