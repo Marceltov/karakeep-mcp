@@ -12,7 +12,7 @@ karakeep-mcp, paperless-ngx-mcp and invoiceninja-mcp each carried the same frame
 
 ## Decision Outcome
 
-It runs on Sesamcp 0.1.2 and is licensed AGPL-3.0 (it was MIT).
+It runs on Sesamcp 0.1.3 and is licensed AGPL-3.0 (it was MIT).
 
 `app/server.py` keeps what is Karakeep's: the release spec URL and its version check, the toolsets, guides and hint sets, the asset tools, the sign-in that checks a key or mints one through tRPC, and the theme. Everything else is Sesamcp's (`sesamcp.server.build_server`, `sesamcp.tools.*`, `sesamcp.signin`). The module went from 1000 to about 560 lines. The names the tests use (`resolve_spec`, `KarakeepKeyAuth`, `wrap_app`, …) stay, as thin wrappers.
 
