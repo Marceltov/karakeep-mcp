@@ -76,13 +76,13 @@ def test_wrong_password_is_said_and_keeps_the_login_open():
 
 
 def test_password_login_mints_a_key_that_revoke_deletes():
-    """Email and password become a key named Claude (and the date) in the person's settings;
+    """Email and password become a key named after the app (and the date) in the person's settings;
     revoking the connector deletes exactly that key, and no other."""
     with httpx.Client(base_url=BASE) as http:
         tokens = _login(http, {"email": EMAIL, "password": PASSWORD})
         assert run_async(_me(tokens["access_token"]))["email"] == EMAIL
         before = {k["id"]: k["name"] for k in api_keys()}
-        assert any(name.startswith("Claude, ") for name in before.values())
+        assert any(name.startswith("live-oauth, ") for name in before.values())
         r = http.post("/revoke", data={"token": tokens["refresh_token"], "client_id": tokens["client_id"]})
         assert r.status_code == 200
         dead = http.post("/mcp", json={}, headers={"Authorization": f"Bearer {tokens['access_token']}"})
@@ -99,3 +99,25 @@ def test_revoke_leaves_a_pasted_key_alone():
         tokens = _login(http, {"api_key": pasted["key"]})
         http.post("/revoke", data={"token": tokens["refresh_token"], "client_id": tokens["client_id"]})
     assert pasted["id"] in {k["id"] for k in api_keys()}
+
+
+def test_a_file_too_big_for_the_model_goes_up_by_url():
+    """create_upload gives a URL that takes the file once; uploadAsset then takes its upload_id."""
+    from tests.live.test_assets_user import PNG
+
+    with httpx.Client(base_url=BASE) as http:
+        tokens = _login(http, {"api_key": key()})
+
+    async def go():
+        transport = StreamableHttpTransport(MCP_URL, headers={"Authorization": f"Bearer {tokens['access_token']}"})
+        async with Client(transport) as c:
+            made = payload(await c.call_tool("create_upload", {"filename": "by-url.png", "size": len(PNG)}))
+            async with httpx.AsyncClient() as http:
+                sent = await http.put(made["upload_url"], content=PNG)
+            asset = payload(await c.call_tool("uploadAsset", {"upload_id": made["upload_id"]}))
+            return made, sent, asset
+
+    made, sent, asset = run_async(go())
+    assert made["upload_url"].startswith(f"{BASE}/uploads/")
+    assert sent.status_code == 201
+    assert asset["contentType"] == "image/png" and asset["size"] == len(PNG)

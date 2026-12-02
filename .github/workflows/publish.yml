@@ -127,11 +127,11 @@ jobs:
                 KARAKEEP_URL: http://web:3000
                 # Karakeep's address in a browser, for links.
                 KARAKEEP_PUBLIC_URL: https://karakeep.example.com
-                # Optional — enables OAuth login for claude.ai and the Claude apps:
-                # MCP_BASE_URL: https://karakeep-mcp.example.com
-                # MCP_OAUTH_SECRET: <long random string>
-              # volumes:
-              #   - karakeep-mcp:/data   # keeps OAuth logins across restarts
+                # The public HTTPS address clients reach this server at:
+                MCP_BASE_URL: https://karakeep-mcp.example.com
+                MCP_OAUTH_SECRET: <long random string>
+              volumes:
+                - karakeep-mcp:/data   # keeps OAuth logins across restarts
               ports:
                 - "8081:8081"
           ```

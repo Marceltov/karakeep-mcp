@@ -8,7 +8,7 @@
     <img alt="GHCR image" src="https://img.shields.io/github/v/release/Marceltov/karakeep-mcp?logo=docker&logoColor=white&label=ghcr.io%2Fmarceltov%2Fkarakeep-mcp&color=2496ED">
   </a>
   <a href="LICENSE">
-    <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue.svg">
+    <img alt="License: AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg">
   </a>
 </p>
 
@@ -68,4 +68,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md): a seeded dev stack, `./run-tests.sh`, an
 
 ## License
 
-[MIT](LICENSE)
+[AGPL-3.0](LICENSE). Runs on [Sesamcp](https://github.com/Marceltov/sesamcp), the sign-in and the OpenAPI-to-tools frame it shares with the other servers.

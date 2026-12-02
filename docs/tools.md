@@ -39,12 +39,17 @@ Toolsets decide which tools exist. What a tool may do is still decided by Karake
 - **Server administration** (`/admin/…`): changing other users' roles and quotas, recrawling, reindexing, AI inference over every bookmark. An admin's key could call them; an assistant has no business there.
 - **The backup download**: a ZIP of the whole account, nothing a model can read. Listing and creating backups is in the `backups` toolset.
 
-## Tools that are written by hand
+## Files
 
-| Tool | Why |
+No tool is written by hand: Sesamcp handles files for every generated tool.
+
+| Tool | How |
 | ---- | --- |
-| `getAsset` | The endpoint returns the file itself; the generated tool would try to read it as JSON. This one returns an image as an image and anything else as a file, up to 10 MB. |
-| `uploadAsset` | The endpoint takes a multipart form; this one sends the file (base64) as one. The result's `assetId` goes into `createBookmark` (`type`=asset) or `attachAssetToBookmark`. |
+| `getAsset` | The endpoint returns the file itself: an image comes back as an image, anything else as a file. `getAssetSignedUrl` gives a link instead. |
+| `uploadAsset` | The endpoint takes a multipart form: the tool takes the file as base64 (`content_base64` with `filename`), or the `upload_id` of `create_upload`. The result's `assetId` goes into `createBookmark` (`type`=asset) or `attachAssetToBookmark`. |
+| `create_upload` | Sesamcp's, for a file too large to pass through the model, for people signed in through OAuth: a URL that takes the file once (`curl -T file <url>`) within 15 minutes; `uploadAsset` then takes its `upload_id`. Waiting files are kept under `/data/oauth/uploads` until a restart. |
+
+Every answer, a file, a list or JSON, is limited to 10 MiB; a larger one is refused with that reason.
 
 ## Hints and descriptions
 

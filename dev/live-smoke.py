@@ -4,7 +4,7 @@ For docker-compose.live.yaml: it checks that the tools generated from that
 instance's release spec work on real data. It only ever calls tools that read,
 so it is safe to run against bookmarks you care about.
 
-    cd app && uv run --env-file ../.env.live python ../dev/live-smoke.py
+    uv run --env-file .env.live python dev/live-smoke.py
 
 Needs KARAKEEP_API_KEY (an API key of that instance); MCP_URL defaults to the
 live stack on localhost:9292.

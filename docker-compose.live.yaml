@@ -7,13 +7,13 @@
 # MCP: http://localhost:9292/mcp
 #
 # Tools called through this stack read and CHANGE real bookmarks. The test
-# suite never targets it (see app/tests/test_live_target.py); use the seeded
+# suite never targets it (see tests/test_live_target.py); use the seeded
 # stack in docker-compose.yaml for anything that writes.
 name: karakeep-mcp-live
 
 services:
   karakeep-mcp:
-    build: .
+    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.3.2}"}}
     restart: unless-stopped
     environment:
       KARAKEEP_URL: ${KARAKEEP_URL:?set KARAKEEP_URL in .env.live}
