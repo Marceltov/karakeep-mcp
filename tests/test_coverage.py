@@ -35,7 +35,7 @@ def _live_sources() -> str:
 def test_all_default_tools_have_a_live_test():
     # Tool names as string literals anywhere in the live tests: several tests
     # call tools through a parametrized table rather than a literal call site.
-    exercised = set(re.findall(r'["\']([a-zA-Z]+)["\']', _live_sources()))
+    exercised = set(re.findall(r'["\']([a-zA-Z_]+)["\']', _live_sources()))
     uncovered = sorted(_default_tool_names() - _UNTESTED - exercised)
     assert not uncovered, f"tools with no live test: {uncovered}"
 
@@ -46,6 +46,6 @@ def test_untested_list_holds_only_real_untested_tools():
 
 
 def test_no_unknown_tool_names_called():
-    called = set(re.findall(r'(?:call_tool|call)\(\s*["\']([a-zA-Z]+)["\']', _live_sources()))
+    called = set(re.findall(r'(?:call_tool|call)\(\s*["\']([a-zA-Z_]+)["\']', _live_sources()))
     unknown = sorted(called - _default_tool_names("all"))
     assert not unknown, f"tests call unknown tool names: {unknown}"

@@ -49,7 +49,7 @@ services:
   # bookmarks, lists, a highlight), then exits. Does nothing when the account
   # already exists.
   seed:
-    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.2.0}"}}
+    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.3.2}"}}
     restart: "no"
     depends_on:
       karakeep:
@@ -63,7 +63,7 @@ services:
   karakeep-mcp:
     # Build the image from the local source for development. Swap for
     # `image: ghcr.io/marceltov/karakeep-mcp:latest` to use the published one.
-    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.2.0}"}}
+    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.3.2}"}}
     restart: unless-stopped
     # Starting after the seed means a healthy MCP is a seeded Karakeep, which
     # is all run-tests.sh has to wait for.

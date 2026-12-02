@@ -18,11 +18,13 @@ def service(**env):
     return load_service_config(CONFIG / "sesamcp.yaml", {**ENV, **env})
 
 
-def spec_web(version="0.35.0", found=True):
-    """Karakeep's version route, and GitHub with that release's spec."""
+def spec_web(version="0.35.0", found=True, asked=None):
+    """Karakeep's version route, and GitHub with that release's spec; `asked` collects the URLs asked for."""
     spec = (CONFIG / "karakeep-api.openapi.json").read_text()
 
     def answer(request):
+        if asked is not None:
+            asked.append(str(request.url))
         if request.url.path == "/api/version":
             return httpx2.Response(200, json={"version": version})
         assert request.url.host == "raw.githubusercontent.com"

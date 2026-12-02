@@ -14,7 +14,7 @@ ADR 0004 moved this server onto Sesamcp but kept 560 lines of Python, and Sesamc
 
 ## Decision Outcome
 
-The repository is `config/sesamcp.yaml`, the bundled spec, the logo, and tests. The image is `FROM ghcr.io/marceltov/sesamcp`. Every line of `server.py` has its replacement or its reason to go:
+The repository is `config/sesamcp.yaml`, the bundled spec, the logo, and tests. The image is `FROM ghcr.io/marceltov/sesamcp:0.3.2` (0.3.2 fixes security problems of every earlier release); the tests use the same version from PyPI. Every line of `server.py` has its replacement or its reason to go:
 
 | `server.py` | Now |
 |---|---|
@@ -36,6 +36,9 @@ The repository is `config/sesamcp.yaml`, the bundled spec, the logo, and tests. 
 | `MCP_HOST`, `MCP_PORT`, `MCP_ALLOWED_HOSTS`, `/health`, `/favicon.ico` | Sesamcp's, unchanged |
 | the error server for a wrong auth configuration | dropped: the container stops with the reason in its log. A missing spec still gives `startup_error` |
 | runs as root | runs as user 10001: an existing `/data` volume needs that owner |
+| — | `MCP_PROXY_HOPS` (default 1): wrong sign-ins are limited per address, behind that many proxies |
+| — | `create_upload`: a URL that takes a file too large for the model, for `uploadAsset` |
+| `MAX_FILE_BYTES` (10 MB, files only) | Sesamcp's 10 MiB limit, on every answer |
 
 ### Consequences
 
@@ -46,4 +49,4 @@ The repository is `config/sesamcp.yaml`, the bundled spec, the logo, and tests. 
 
 ### Confirmation
 
-43 unit tests on the app production serves, and the whole suite (59) against a throwaway Karakeep 0.35.0 with the image: sign-in both ways, refresh, revoke, every default tool but `summarizeBookmark` (it needs an AI provider).
+On Sesamcp 0.3.2: 43 unit tests on the app production serves, and the whole suite (60) against a throwaway Karakeep 0.35.0 with the image: sign-in both ways, refresh, revoke, every default tool but `summarizeBookmark` (it needs an AI provider), `create_upload` included.
