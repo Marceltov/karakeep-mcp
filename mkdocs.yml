@@ -30,7 +30,7 @@ nav:
           - Our own server, not upstream's stdio one: adr/0001-own-server-instead-of-upstreams-stdio-one.md
           - Tools from the running release's spec: adr/0002-tools-generated-from-the-releases-spec.md
           - Sign in with an API key, or a minted one: adr/0003-sign-in-with-an-api-key-or-a-minted-one.md
-          - Runs on Sesamcp, under the AGPL: adr/0004-runs-on-sesamcp-under-the-agpl.md
+          - Runs on SesaMCP, under the AGPL: adr/0004-runs-on-sesamcp-under-the-agpl.md
   - Project:
       - Contributing: contributing.md
 

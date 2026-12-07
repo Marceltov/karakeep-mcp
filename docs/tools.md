@@ -41,13 +41,13 @@ Toolsets decide which tools exist. What a tool may do is still decided by Karake
 
 ## Files
 
-No tool is written by hand: Sesamcp handles files for every generated tool.
+No tool is written by hand: SesaMCP handles files for every generated tool.
 
 | Tool | How |
 | ---- | --- |
 | `getAsset` | The endpoint returns the file itself: an image comes back as an image, anything else as a file. `getAssetSignedUrl` gives a link instead. |
 | `uploadAsset` | The endpoint takes a multipart form: the tool takes the file as base64 (`content_base64` with `filename`), or the `upload_id` of `create_upload`. The result's `assetId` goes into `createBookmark` (`type`=asset) or `attachAssetToBookmark`. |
-| `create_upload` | Sesamcp's, for a file too large to pass through the model, for people signed in through OAuth: a URL that takes the file once (`curl -T file <url>`) within 15 minutes; `uploadAsset` then takes its `upload_id`. Waiting files are kept under `/data/oauth/uploads` until a restart. |
+| `create_upload` | SesaMCP's, for a file too large to pass through the model, for people signed in through OAuth: a URL that takes the file once (`curl -T file <url>`) within 15 minutes; `uploadAsset` then takes its `upload_id`. Waiting files are kept under `/data/oauth/uploads` until a restart. |
 
 Every answer, a file, a list or JSON, is limited to 10 MiB; a larger one is refused with that reason.
 

@@ -28,7 +28,7 @@ The log names only the host of a URL, never the whole URL.
 - **Karakeep still booting.** Connection errors and `5xx` answers are retried for `KARAKEEP_SPEC_WAIT` seconds, which covers both containers starting together.
 - **Download fails** (no internet, a version without a release tag, GitHub down). The server falls back to the snapshot bundled in the image, Karakeep 0.35.0's, and says so in the log. Tools then describe that version.
 - **After a Karakeep update.** Restart the Karakeep MCP server to pick up the new spec; it is read once, at startup.
-- **Another spec, other tools, other texts.** Everything but these variables is in [`config/sesamcp.yaml`](https://github.com/Marceltov/karakeep-mcp/blob/main/config/sesamcp.yaml). Mount your own copy at `/config/sesamcp.yaml`; [Sesamcp's documentation](https://sesamcp.marceltov.de/configuration/) explains every key.
+- **Another spec, other tools, other texts.** Everything but these variables is in [`config/sesamcp.yaml`](https://github.com/Marceltov/karakeep-mcp/blob/main/config/sesamcp.yaml). Mount your own copy at `/config/sesamcp.yaml`; [SesaMCP's documentation](https://sesamcp.marceltov.de/configuration/) explains every key.
 
 ## OAuth details
 
@@ -41,7 +41,7 @@ A key you pasted is never deleted by the server; revoke it in Karakeep when you 
 
 ## Upgrading from 0.1
 
-0.2 is a different server: [Sesamcp](https://sesamcp.marceltov.de) 0.3.2 with this repository's config (ADR 0005). Before starting it in place of 0.1:
+0.2 is a different server: [SesaMCP](https://sesamcp.marceltov.de) 0.3.2 with this repository's config (ADR 0005). Before starting it in place of 0.1:
 
 - **The volume.** The server runs as user 10001 (group 999), no longer as root. Give the volume at `/data` that owner, for example `docker run --rm -v <volume>:/data alpine chown -R 10001:999 /data`, or it can't write the store and doesn't start.
 - **`MCP_BASE_URL` and `MCP_OAUTH_SECRET` are required.** There is no token-only mode any more; keep the values you have.

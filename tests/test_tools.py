@@ -123,7 +123,7 @@ async def test_the_spec_is_the_running_releases_or_the_bundled_one(tmp_path, cap
     asked = []
     assert "searchBookmarks" in await kit.tools(kit.app(tmp_path, spec=kit.spec_web(asked=asked)))
     assert "/v0.35.0/" in asked[-1]
-    # Sesamcp names only the host of a URL in its log (0.3.2).
+    # SesaMCP names only the host of a URL in its log (0.3.2).
     assert "raw.githubusercontent.com" in capsys.readouterr().err
     assert "searchBookmarks" in await kit.tools(kit.app(tmp_path, spec=kit.spec_web("9.9.9", found=False)))
     assert "bundled" in capsys.readouterr().err
