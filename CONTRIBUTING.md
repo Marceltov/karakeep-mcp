@@ -26,7 +26,7 @@ claude mcp add karakeep-dev --transport http http://localhost:9291/mcp
 
 ### The seed
 
-On first start the one-shot `seed` service runs [`dev/seed/seed.py`](dev/seed/seed.py). It signs up the dev account (the first account becomes the instance's admin), mints an API key from its password, and creates three text bookmarks with tags, a manual list *Read later*, a smart list *Recipes* (`#recipes`) and a highlight. The MCP container starts only after the seed has finished, so a healthy MCP means a seeded Karakeep.
+On first start the one-shot `seed` service runs [`dev/seed/seed.py`](dev/seed/seed.py) in uv's image (the MCP image has no Python). It signs up the dev account (the first account becomes the instance's admin), mints an API key from its password, and creates three text bookmarks with tags, a manual list *Read later*, a smart list *Recipes* (`#recipes`) and a highlight. The MCP container starts only after the seed has finished, so a healthy MCP means a seeded Karakeep.
 
 The seed skips an instance where the account exists. To get back to the pristine state, throw the volumes away:
 
@@ -53,6 +53,6 @@ The smoke test calls reading tools only. Tools called through this stack by hand
 uv run pytest   # against whatever is running; live tests skip without the stack
 ```
 
-- Unit tests (`tests/test_*.py`) run against a mock Karakeep and need no network.
+- Unit tests (`tests/test_*.py`) run the config in SesaMCP's Python package against a mock Karakeep and need no network. The image is SesaMCP's Go service: only the live tests run it.
 - Live tests (`tests/live/`) run against the dev stack. Every default tool needs one, or an entry with a reason in `_UNTESTED` in `test_coverage.py`.
 - The live tests' target is pinned to the dev stack and never read from the environment (`test_live_target.py`).

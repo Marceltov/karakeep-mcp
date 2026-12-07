@@ -31,6 +31,8 @@ nav:
           - Tools from the running release's spec: adr/0002-tools-generated-from-the-releases-spec.md
           - Sign in with an API key, or a minted one: adr/0003-sign-in-with-an-api-key-or-a-minted-one.md
           - Runs on SesaMCP, under the AGPL: adr/0004-runs-on-sesamcp-under-the-agpl.md
+          - A SesaMCP config, without code: adr/0005-a-sesamcp-config-without-code.md
+          - On SesaMCP's Go service: adr/0006-on-sesamcps-go-service.md
   - Project:
       - Contributing: contributing.md
 

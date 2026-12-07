@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A standalone MCP server that turns the [Karakeep](https://karakeep.app) REST API into MCP tools. It runs as a **container sidecar** next to a Karakeep instance, takes the OpenAPI spec of the release that instance runs, and serves the generated tools over streamable **HTTP**. Clients either present their own Karakeep API key in the `Authorization` header (forwarded per request) or sign in through OAuth, with an API key or with email and password that Karakeep exchanges for a key, stored per client.
 
-It has **no code of its own**: the image is [SesaMCP](https://sesamcp.marceltov.de) with `config/` in it (ADR 0005). What the config can't express becomes a feature of SesaMCP, never code here.
+It has **no code of its own**: the image is [SesaMCP](https://sesamcp.marceltov.de)'s Go service with `config/` in it (ADR 0005, 0006). What the config can't express becomes a feature of SesaMCP, never code here.
 
 ## Commands
 
@@ -43,12 +43,14 @@ Workflows: `publish.yml` runs `./run-tests.sh` and pushes `:<branch>` on every b
 - **Minted keys need unique names** (`{random}` in the config): Karakeep refuses a second key of the same name with a 500.
 - **Every default tool needs a live test**, or an entry with a reason in `_UNTESTED` in `test_coverage.py`.
 - **Never expose `/admin/…`** (`openapi.never_exposed`).
+- **The image has no shell, Python or curl** (SesaMCP's Go service, `FROM scratch`): no `RUN` in the Dockerfile, no healthcheck or command of ours that needs one. The seed runs in uv's image. Check a config change with `docker run --rm -v $PWD/config:/c:ro -e KARAKEEP_URL=http://k ghcr.io/marceltov/sesamcp:<tag> sesamcp check /c/sesamcp.yaml`.
+- **The unit tests run SesaMCP's Python package, the image its Go service.** Keep `sesamcp` in `pyproject.toml` at the image's version; only the live tests run the image.
 
 ## Layout
 
 - `config/sesamcp.yaml`: the server. Where the spec comes from, the toolsets, guides and hints, the sign-in (a pasted key is checked at `/api/v1/users/me`, a password is traded at tRPC `apiKeys.exchange`), the revoke, the theme and the instructions.
 - `config/karakeep-api.openapi.json`: the spec used when the running release's can't be downloaded. `config/logo.svg`: Karakeep's logo, from its repository (AGPL-3.0).
-- `tests/kit.py`: the app production serves, with a stand-in for Karakeep. `test_tools.py`, `test_sign_in.py`: no network.
+- `tests/kit.py`: the app, built by SesaMCP's Python package from the same config, with a stand-in for Karakeep. `test_tools.py`, `test_sign_in.py`: no network.
 - `tests/live/`: against the dev stack; `_client.py` has the pinned target. `test_coverage.py`, `test_live_target.py`: guards.
 
 ## Dev fixture

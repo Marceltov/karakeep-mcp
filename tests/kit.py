@@ -1,4 +1,4 @@
-"""The app production serves, with a stand-in for Karakeep."""
+"""The app from the config, by SesaMCP's Python package (the image runs its Go service), with a stand-in for Karakeep."""
 
 import os
 from pathlib import Path

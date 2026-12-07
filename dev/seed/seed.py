@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["httpx2==2.16.2"]
+# ///
 """Fill an empty dev Karakeep with sample data through its API.
 
 Run by the `seed` service in docker-compose.yaml. It signs up the dev account

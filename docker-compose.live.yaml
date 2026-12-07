@@ -13,7 +13,7 @@ name: karakeep-mcp-live
 
 services:
   karakeep-mcp:
-    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.3.2}"}}
+    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.6.0}"}}
     restart: unless-stopped
     environment:
       KARAKEEP_URL: ${KARAKEEP_URL:?set KARAKEEP_URL in .env.live}
