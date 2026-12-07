@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A standalone MCP server that turns the [Karakeep](https://karakeep.app) REST API into MCP tools. It runs as a **container sidecar** next to a Karakeep instance, takes the OpenAPI spec of the release that instance runs, and serves the generated tools over streamable **HTTP**. Clients either present their own Karakeep API key in the `Authorization` header (forwarded per request) or sign in through OAuth, with an API key or with email and password that Karakeep exchanges for a key, stored per client.
 
-It has **no code of its own**: the image is [Sesamcp](https://sesamcp.marceltov.de) with `config/` in it (ADR 0005). What the config can't express becomes a feature of Sesamcp, never code here.
+It has **no code of its own**: the image is [SesaMCP](https://sesamcp.marceltov.de) with `config/` in it (ADR 0005). What the config can't express becomes a feature of SesaMCP, never code here.
 
 ## Commands
 

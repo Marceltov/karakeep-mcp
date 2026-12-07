@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Karakeep as MCP tools, run by Sesamcp: https://sesamcp.marceltov.de/configuration/
+# Karakeep as MCP tools, run by SesaMCP: https://sesamcp.marceltov.de/configuration/
 # KARAKEEP_URL is where the server reaches Karakeep, KARAKEEP_PUBLIC_URL where people do.
 service_name: Karakeep
 favicon: ${KARAKEEP_PUBLIC_URL:-${KARAKEEP_URL}}/favicon.ico

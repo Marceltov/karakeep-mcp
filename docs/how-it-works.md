@@ -94,7 +94,7 @@ sequenceDiagram
   M->>K: REST call with the kept key
 ```
 
-Disconnecting (revoking the refresh token) drops the server's tokens and, for a key made from the password, deletes that key in Karakeep. A pasted key is left alone. The OAuth machinery (registration, PKCE, rotation, the pages) is [Sesamcp](https://sesamcp.marceltov.de).
+Disconnecting (revoking the refresh token) drops the server's tokens and, for a key made from the password, deletes that key in Karakeep. A pasted key is left alone. The OAuth machinery (registration, PKCE, rotation, the pages) is [SesaMCP](https://sesamcp.marceltov.de).
 
 ## Startup errors and health
 

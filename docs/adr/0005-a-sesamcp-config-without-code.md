@@ -4,13 +4,13 @@ date: 2026-11-29
 decision-makers: Marcel Bruckner
 ---
 
-# A Sesamcp config, without code of its own
+# A SesaMCP config, without code of its own
 
 Supersedes the module of ADR 0004; its licence stays.
 
 ## Context and Problem Statement
 
-ADR 0004 moved this server onto Sesamcp but kept 560 lines of Python, and Sesamcp had parameters that existed only for them. A tool that turns an API into MCP tools without code should not need code for Karakeep.
+ADR 0004 moved this server onto SesaMCP but kept 560 lines of Python, and SesaMCP had parameters that existed only for them. A tool that turns an API into MCP tools without code should not need code for Karakeep.
 
 ## Decision Outcome
 
@@ -33,20 +33,20 @@ The repository is `config/sesamcp.yaml`, the bundled spec, the logo, and tests. 
 | token prefix `kkmcp_`, its store salt | dropped: everyone signs in again |
 | `MCP_AUTH_MODE` (token, oauth, both) | dropped: OAuth, and a raw API key, always. `MCP_BASE_URL` and `MCP_OAUTH_SECRET` are required |
 | `MCP_PATH` | dropped: `/mcp` |
-| `MCP_HOST`, `MCP_PORT`, `MCP_ALLOWED_HOSTS`, `/health`, `/favicon.ico` | Sesamcp's, unchanged |
+| `MCP_HOST`, `MCP_PORT`, `MCP_ALLOWED_HOSTS`, `/health`, `/favicon.ico` | SesaMCP's, unchanged |
 | the error server for a wrong auth configuration | dropped: the container stops with the reason in its log. A missing spec still gives `startup_error` |
 | runs as root | runs as user 10001: an existing `/data` volume needs that owner |
 | — | `MCP_PROXY_HOPS` (default 1): wrong sign-ins are limited per address, behind that many proxies |
 | — | `create_upload`: a URL that takes a file too large for the model, for `uploadAsset` |
-| `MAX_FILE_BYTES` (10 MB, files only) | Sesamcp's 10 MiB limit, on every answer |
+| `MAX_FILE_BYTES` (10 MB, files only) | SesaMCP's 10 MiB limit, on every answer |
 
 ### Consequences
 
-- Good: an improvement to Sesamcp is a new base image, nothing more.
+- Good: an improvement to SesaMCP is a new base image, nothing more.
 - Good: a DELETE with a guide says it cannot be undone; `removeBookmarkFromList` and `detachTagsFromBookmark` are no longer marked destructive, because putting the bookmark or tag back undoes them. `detachAssetFromBookmark` still is.
 - Bad: a stale `kkmcp_` token is passed to Karakeep as a raw key, so an old connector shows tools whose calls fail with "sign in again" until it is reconnected by hand.
 - Bad: keys minted by the old server are known only to its store. Delete them in *Settings → API keys*.
 
 ### Confirmation
 
-On Sesamcp 0.3.2: 43 unit tests on the app production serves, and the whole suite (60) against a throwaway Karakeep 0.35.0 with the image: sign-in both ways, refresh, revoke, every default tool but `summarizeBookmark` (it needs an AI provider), `create_upload` included.
+On SesaMCP 0.3.2: 43 unit tests on the app production serves, and the whole suite (60) against a throwaway Karakeep 0.35.0 with the image: sign-in both ways, refresh, revoke, every default tool but `summarizeBookmark` (it needs an AI provider), `create_upload` included.

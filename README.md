@@ -68,4 +68,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md): a seeded dev stack, `./run-tests.sh`, an
 
 ## License
 
-[AGPL-3.0](LICENSE). Runs on [Sesamcp](https://github.com/Marceltov/sesamcp), the sign-in and the OpenAPI-to-tools frame it shares with the other servers.
+[AGPL-3.0](LICENSE). Runs on [SesaMCP](https://github.com/Marceltov/sesamcp), the sign-in and the OpenAPI-to-tools frame it shares with the other servers.
