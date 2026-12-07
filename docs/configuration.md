@@ -39,6 +39,15 @@ Clients that support the MCP authorization spec need only the URL. On first conn
 
 A key you pasted is never deleted by the server; revoke it in Karakeep when you no longer need it. Raw API keys in the `Authorization` header work next to it. Mount a volume at `/data` (see the [compose examples](compose-examples.md)) so sign-ins survive the container being recreated; without it everyone signs in again after an update, and nothing else is lost.
 
+## Upgrading from 0.2
+
+0.3 runs on SesaMCP 0.6.0, whose image is its service in Go (ADR 0006): a few MiB of memory instead of about 80. The environment, the port, the `/data` volume and the user stay. What changes:
+
+- **Everyone connects again, once.** The new server keeps its sign-ins in `/data/oauth/go` and doesn't read the old ones. Claude.ai's connectors and Claude Code only need a *Reconnect*. Keys 0.2 made from a password stay in the person's Karakeep, under *Settings → API keys*; delete them there. Raw API keys sent in the `Authorization` header work unchanged. The old files in `/data/oauth` can be deleted once everyone is back; keeping them lets you return to 0.2 with its sign-ins.
+- **No shell, no Python, no curl in the image.** A `healthcheck` of your own that runs `curl` or `python` fails: leave it out (the image has its own) or use `["CMD", "sesamcp", "healthcheck"]`.
+- **`LOG_LEVEL`** takes `DEBUG`, `INFO`, `WARNING` (or `WARN`) and `ERROR`.
+- **No MCP sessions.** Every request stands alone, without an `Mcp-Session-Id`; MCP clients need nothing else.
+
 ## Upgrading from 0.1
 
 0.2 is a different server: [SesaMCP](https://sesamcp.marceltov.de) 0.3.2 with this repository's config (ADR 0005). Before starting it in place of 0.1:
