@@ -47,23 +47,25 @@ services:
 
   # One-shot: creates the dev account and fills it through the API (tags,
   # bookmarks, lists, a highlight), then exits. Does nothing when the account
-  # already exists.
+  # already exists. The MCP image has no Python (SesaMCP's Go service): uv's image runs the
+  # script with the dependency it declares.
   seed:
-    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.3.2}"}}
+    image: ghcr.io/astral-sh/uv:0.9-python3.12-bookworm-slim
     restart: "no"
     depends_on:
       karakeep:
         condition: service_healthy
     environment:
       KARAKEEP_URL: http://karakeep:3000
+      UV_CACHE_DIR: /tmp/uv-cache
     volumes:
       - ./dev/seed:/seed:ro
-    command: ["python", "/seed/seed.py"]
+    command: ["uv", "run", "--script", "/seed/seed.py"]
 
   karakeep-mcp:
     # Build the image from the local source for development. Swap for
     # `image: ghcr.io/marceltov/karakeep-mcp:latest` to use the published one.
-    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.3.2}"}}
+    build: {context: ., args: {SESAMCP: "${SESAMCP:-ghcr.io/marceltov/sesamcp:0.6.0}"}}
     restart: unless-stopped
     # Starting after the seed means a healthy MCP is a seeded Karakeep, which
     # is all run-tests.sh has to wait for.
