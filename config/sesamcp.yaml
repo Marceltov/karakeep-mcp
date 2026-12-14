@@ -18,6 +18,13 @@ openapi:
     wait: ${KARAKEEP_SPEC_WAIT:-60}
   # Feeds and backups administer the account rather than read and file: MCP_TOOLSETS=default,feeds,backups adds them.
   toolsets: [bookmarks, lists, tags, highlights, users, assets]
+  # Discovery (SesaMCP's ADR 0008, this server's ADR 0007): the client lists search_tools, call_read, call_write and
+  # call_destructive instead of every operation, and each call tool takes only operations of its kind, so the client
+  # still asks before a destructive one. `direct` operations are also tools of their own: finding, reading, saving and
+  # filing bookmarks. Every other operation is found with search_tools.
+  discovery: true
+  direct: [searchBookmarks, listBookmarks, getBookmark, getBookmarkReadableContent, checkBookmarkUrl, createBookmark,
+    updateBookmark, attachTagsToBookmark, addBookmarkToList, listLists, listTags]
   never_exposed: [/admin/, "/backups/{backupId}/download"]
   # What can be put back: the bookmark, the tag and the list stay.
   not_destructive: [addBookmarkToList, removeBookmarkFromList, detachTagsFromBookmark]
@@ -135,6 +142,7 @@ instructions: |-
   Tools for one person's Karakeep (bookmarks, notes and read-later), acting as the signed-in person.
 
   Working with it:
+  - Searching, reading, saving, tagging and filing bookmarks are tools of their own. Find every other operation (highlights, assets, lists and tags beyond listing them, deleting, the account) with search_tools and call it with the call tool it names.
   - Find bookmarks with searchBookmarks: free words plus Karakeep's qualifiers (#tag, list:name, is:fav, is:archived, after:YYYY-MM-DD, before:YYYY-MM-DD, url:example.com). Pass includeContent=false and a small limit: a bookmark's content can be long. Read one bookmark's text with getBookmarkReadableContent.
   - Results come in pages: pass a result's `nextCursor` as `cursor` for the next page; a null `nextCursor` means there is no more.
   - Before saving a link, checkBookmarkUrl says whether it is already bookmarked.
