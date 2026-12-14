@@ -19,7 +19,8 @@ Karakeep for its version, takes that release's OpenAPI spec and turns it into to
 with `FastMCP.from_openapi`, so they match the version you run: by default the
 **40 tools** for bookmarks, lists, tags, highlights, assets and the account
 (`searchBookmarks`, `createBookmark`, `attachTagsToBookmark`, `getListBookmarks`, …),
-or 50 with `MCP_TOOLSETS=all`. It is served over streamable **HTTP**, so any MCP client
+or 50 with `MCP_TOOLSETS=all`. A client sees about 16 of them: `search_tools` and three call
+tools find and run the rest ([discovery](https://karakeep-mcp.marceltov.de/tools/#discovery)). It is served over streamable **HTTP**, so any MCP client
 connects to it by URL, with a Karakeep API key or an OAuth login.
 
 It is built after [paperless-ngx-mcp](https://github.com/Marceltov/paperless-ngx-mcp)

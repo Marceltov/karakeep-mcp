@@ -2,6 +2,19 @@
 
 Tools are generated from the OpenAPI spec of your Karakeep release, one per API operation, and named after the spec's operation IDs: `searchBookmarks`, `createBookmark`, `attachTagsToBookmark`, `getListBookmarks`, and so on. Each tool's description starts with its HTTP method and path, so `PATCH /bookmarks/{bookmarkId}` tells you (and the model) what it does.
 
+## Discovery
+
+The client doesn't list every tool. It lists four that find and call them, plus the everyday ones by name (ADR 0007):
+
+| Tool | What it does |
+| ---- | ------------ |
+| `search_tools` | Finds tools by words of their names and descriptions, in one toolset or all; each comes with its input schema and the call tool that runs it |
+| `call_read`, `call_write`, `call_destructive` | Call a tool found with `search_tools`; each takes only tools of its kind, so a client still asks before one that destroys |
+
+Also tools of their own: `searchBookmarks`, `listBookmarks`, `getBookmark`, `getBookmarkReadableContent`, `checkBookmarkUrl`, `createBookmark`, `updateBookmark`, `attachTagsToBookmark`, `addBookmarkToList`, `listLists` and `listTags`.
+
+So about 16 tools reach the model's context in every conversation, instead of 40. To list every tool instead, set `discovery: false` in your own `/config/sesamcp.yaml`.
+
 ## Toolsets
 
 A toolset is the first path segment: everything under `/bookmarks/` is the `bookmarks` toolset. `MCP_TOOLSETS` picks which ones become tools.
